@@ -6,8 +6,8 @@
 [functions]
   node_bundler = "esbuild"
 
-# API redirects (MUST appear before SPA fallback)
-# Active frontend paths used by src/services/razorpay.ts:
+# API routes are also declared natively via `export const config = { path: [...] }`
+# in each Netlify Functions v2 handler. Redirects below ensure precedence over SPA fallback.
 [[redirects]]
   from = "/api/razorpay/create-order"
   to = "/.netlify/functions/create-order"
@@ -20,7 +20,6 @@
   status = 200
   force = true
 
-# Convenience aliases:
 [[redirects]]
   from = "/api/create-order"
   to = "/.netlify/functions/create-order"
@@ -39,7 +38,6 @@
   to = "/index.html"
   status = 200
 
-# Security headers (migrated from vercel.json)
 [[headers]]
   for = "/*"
   [headers.values]

@@ -12,32 +12,57 @@ import {
   startOfWeek,
   subMonths,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Plus, Clock, MapPin, Trash2, Calendar as CalIcon, Repeat } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Clock, MapPin, Trash2, Calendar as CalIcon, Repeat, RefreshCw, Cake } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { formatTime12h, getTodayISO, toISODate } from '../utils/format';
+import { formatTime12h, getTodayISO, toISODate, uid } from '../utils/format';
 import { Modal } from '../components/ui/Modal';
 import type { CalendarEvent, EventCategory, RecurrenceType } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
 import { computeCycleSummary } from '../utils/cycle';
+import {
+  LAYER_BY_ID,
+  LIFE_RHYTHM_LAYERS,
+  birthdayOccursOnDate,
+  getBirthdayInfo,
+  loadActiveLayers,
+  loadBirthdays,
+  loadEventLayerMap,
+  loadGoogleCalendarConnected,
+  resolveEventLayer,
+  saveActiveLayers,
+  saveBirthdays,
+  saveEventLayerMap,
+  saveGoogleCalendarConnected,
+  type BirthdayEntry,
+  type LifeRhythmLayerId,
+  type ParsedIcsEvent,
+} from '../utils/calendarLayers';
+import { SyncImportModal } from '../components/calendar/SyncImportModal';
+import { BirthdaysTab } from '../components/calendar/BirthdaysTab';
 
 const CATEGORY_COLORS: Record<EventCategory, string> = {
   Routine: '#C94F32',
-  Work: '#E8B84C',
-  Personal: '#668B9D',
+  Work: '#C94F32',
+  Personal: '#5C7B8E',
   Health: '#54745A',
-  Social: '#D94B37',
-  Learning: '#5E6F5E',
-  Travel: '#4A6E80',
+  Social: '#C89332',
+  Learning: '#C94F32',
+  Travel: '#C89332',
 };
-
-const CATEGORIES = Object.keys(CATEGORY_COLORS) as EventCategory[];
 
 export const CalendarPage: React.FC = () => {
   const { state, addEvent, updateEvent, deleteEvent, notify } = useApp();
-  const [viewMode, setViewMode] = useState<'month' | 'week' | 'day'>('month');
+  const [viewMode, setViewMode] = useState<'month' | 'week' | 'day' | 'birthdays'>('month');
   const [cursorDate, setCursorDate] = useState<Date>(new Date());
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null);
+
+  // Life Rhythm layers & external sync state (persisted locally)
+  const [activeLayers, setActiveLayers] = useState<Record<LifeRhythmLayerId, boolean>>(() => loadActiveLayers());
+  const [eventLayerMap, setEventLayerMap] = useState<Record<string, LifeRhythmLayerId>>(() => loadEventLayerMap());
+  const [birthdays, setBirthdays] = useState<BirthdayEntry[]>(() => loadBirthdays());
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [googleConnected, setGoogleConnected] = useState<boolean>(() => loadGoogleCalendarConnected());
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -48,7 +73,8 @@ export const CalendarPage: React.FC = () => {
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
   const [allDay, setAllDay] = useState(false);
-  const [category, setCategory] = useState<EventCategory>('Personal');
+  const [layerId, setLayerId] = useState<LifeRhythmLayerId>('focus');
+  const [category, setCategory] = useState<EventCategory>('Work');
   const [color, setColor] = useState('#C94F32');
   const [recurrence, setRecurrence] = useState<RecurrenceType>('none');
   const [reminderMinutes, setReminderMinutes] = useState<number>(15);
@@ -81,20 +107,104 @@ export const CalendarPage: React.FC = () => {
     return Array.from({ length: 7 }, (_, i) => addDays(start, i));
   }, [cursorDate, weekStartsOn]);
 
+  const toggleLayer = (id: LifeRhythmLayerId) => {
+    setActiveLayers((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      saveActiveLayers(next);
+      return next;
+    });
+  };
+
+  const assignEventLayer = (eventId: string, nextLayer: LifeRhythmLayerId) => {
+    setEventLayerMap((prev) => {
+      const next = { ...prev, [eventId]: nextLayer };
+      saveEventLayerMap(next);
+      return next;
+    });
+  };
+
+  const handleImportIcsEvents = (items: ParsedIcsEvent[], targetLayer: LifeRhythmLayerId) => {
+    const layer = LAYER_BY_ID[targetLayer];
+    const nextMap = { ...eventLayerMap };
+    items.forEach((it) => {
+      const created = addEvent({
+        title: it.title,
+        description: it.description,
+        date: it.date,
+        startTime: it.startTime,
+        endTime: it.endTime,
+        allDay: it.allDay,
+        category: layer.defaultCategory,
+        color: layer.color,
+        recurrence: it.recurrence,
+        location: it.location,
+      });
+      nextMap[created.id] = targetLayer;
+    });
+    setEventLayerMap(nextMap);
+    saveEventLayerMap(nextMap);
+    notify('Calendar imported', `Added ${items.length} ${items.length === 1 ? 'event' : 'events'} to ${layer.label}.`);
+  };
+
+  const handleToggleGoogleSync = () => {
+    // Stubbed handler ready for future OAuth / two-way Google Calendar API integration
+    setGoogleConnected((prev) => {
+      const next = !prev;
+      saveGoogleCalendarConnected(next);
+      notify(
+        next ? 'Google Calendar connected (preview)' : 'Google Calendar disconnected',
+        next ? 'Ready for two-way OAuth sync once API credentials are added.' : undefined,
+        'info'
+      );
+      return next;
+    });
+  };
+
+  const handleAddBirthday = (entry: Omit<BirthdayEntry, 'id'>) => {
+    const next: BirthdayEntry[] = [{ ...entry, id: uid() }, ...birthdays];
+    setBirthdays(next);
+    saveBirthdays(next);
+    notify('Birthday added', `${entry.name} will repeat every year.`);
+  };
+
+  const handleDeleteBirthday = (id: string) => {
+    const next = birthdays.filter((b) => b.id !== id);
+    setBirthdays(next);
+    saveBirthdays(next);
+  };
+
+  const visibleEvents = useMemo(
+    () => state.events.filter((ev) => activeLayers[resolveEventLayer(ev, eventLayerMap)]),
+    [state.events, activeLayers, eventLayerMap]
+  );
+
   const dayEvents = useMemo(() => {
     const iso = toISODate(cursorDate);
-    return state.events
+    return visibleEvents
       .filter((e) => e.date === iso)
       .sort((a, b) => a.startTime.localeCompare(b.startTime));
-  }, [state.events, cursorDate]);
+  }, [visibleEvents, cursorDate]);
+
+  const dayBirthdays = useMemo(
+    () => birthdays.filter((b) => birthdayOccursOnDate(b, cursorDate)),
+    [birthdays, cursorDate]
+  );
 
   const upcomingEvents = useMemo(() => {
     const today = getTodayISO();
-    return state.events
+    return visibleEvents
       .filter((e) => e.date >= today)
       .sort((a, b) => `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`))
       .slice(0, 6);
-  }, [state.events]);
+  }, [visibleEvents]);
+
+  const upcomingBirthdays = useMemo(() => {
+    const today = new Date();
+    return birthdays
+      .map((entry) => ({ entry, info: getBirthdayInfo(entry, today) }))
+      .sort((a, b) => a.info.daysUntil - b.info.daysUntil)
+      .slice(0, 4);
+  }, [birthdays]);
 
   const openCreateModal = (defaultDate?: string, defaultStart?: string) => {
     setEditing(null);
@@ -104,8 +214,9 @@ export const CalendarPage: React.FC = () => {
     setStartTime(defaultStart || '10:00');
     setEndTime(defaultStart ? `${String((parseInt(defaultStart, 10) + 1) % 24).padStart(2, '0')}:00` : '11:00');
     setAllDay(false);
-    setCategory('Personal');
-    setColor(CATEGORY_COLORS.Personal);
+    setLayerId('focus');
+    setCategory(LAYER_BY_ID.focus.defaultCategory);
+    setColor(LAYER_BY_ID.focus.color);
     setRecurrence('none');
     setReminderMinutes(15);
     setLocation('');
@@ -113,6 +224,7 @@ export const CalendarPage: React.FC = () => {
   };
 
   const openEditModal = (ev: CalendarEvent) => {
+    const resolved = resolveEventLayer(ev, eventLayerMap);
     setEditing(ev);
     setTitle(ev.title);
     setDescription(ev.description || '');
@@ -120,6 +232,7 @@ export const CalendarPage: React.FC = () => {
     setStartTime(ev.startTime);
     setEndTime(ev.endTime);
     setAllDay(Boolean(ev.allDay));
+    setLayerId(resolved);
     setCategory(ev.category);
     setColor(ev.color);
     setRecurrence(ev.recurrence);
@@ -131,6 +244,7 @@ export const CalendarPage: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    const selectedLayer = LAYER_BY_ID[layerId];
     const payload = {
       title: title.trim(),
       description: description.trim() || undefined,
@@ -138,7 +252,7 @@ export const CalendarPage: React.FC = () => {
       startTime: allDay ? '00:00' : startTime,
       endTime: allDay ? '23:59' : endTime,
       allDay,
-      category,
+      category: selectedLayer.defaultCategory,
       color,
       recurrence,
       reminderMinutes,
@@ -146,9 +260,11 @@ export const CalendarPage: React.FC = () => {
     };
     if (editing) {
       updateEvent(editing.id, payload);
+      assignEventLayer(editing.id, layerId);
       notify('Event updated');
     } else {
-      addEvent(payload);
+      const created = addEvent(payload);
+      assignEventLayer(created.id, layerId);
     }
     setModalOpen(false);
   };
@@ -186,7 +302,7 @@ export const CalendarPage: React.FC = () => {
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <div className="inline-flex rounded-full bg-[#FBF5EA]/90 border border-[#292A24]/14 p-1 shadow-sm">
-              {(['month', 'week', 'day'] as const).map((m) => (
+              {(['month', 'week', 'day', 'birthdays'] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => setViewMode(m)}
@@ -216,7 +332,7 @@ export const CalendarPage: React.FC = () => {
             <ChevronLeft className="w-5 h-5" />
           </button>
           <h2 className="font-editorial text-xl sm:text-2xl font-semibold min-w-[190px] text-center">
-            {viewMode === 'month' && format(cursorDate, 'MMMM yyyy')}
+            {(viewMode === 'month' || viewMode === 'birthdays') && format(cursorDate, 'MMMM yyyy')}
             {viewMode === 'week' && `${format(weekDays[0], 'MMM d')} – ${format(weekDays[6], 'MMM d, yyyy')}`}
             {viewMode === 'day' && format(cursorDate, 'EEEE, MMMM d')}
           </h2>
@@ -225,13 +341,55 @@ export const CalendarPage: React.FC = () => {
           </button>
         </div>
 
-        <button
-          onClick={() => setCursorDate(new Date())}
-          className="px-3.5 py-1.5 rounded-full text-xs font-medium border border-[#292A24]/16 hover:bg-[#EAD7BC]/60"
-        >
-          Today
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setSyncModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-[#292A24]/16 text-[#5E594D] hover:text-[#292A24] hover:bg-[#EAD7BC]/50 transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Sync / Import
+          </button>
+          <button
+            onClick={() => setCursorDate(new Date())}
+            className="px-3.5 py-1.5 rounded-full text-xs font-medium border border-[#292A24]/16 hover:bg-[#EAD7BC]/60"
+          >
+            Today
+          </button>
+        </div>
       </div>
+
+      {/* Life Rhythm Layer Toggles */}
+      {viewMode !== 'birthdays' && (
+        <div className="flex flex-wrap items-center gap-2">
+          {LIFE_RHYTHM_LAYERS.map((layer) => {
+            const active = activeLayers[layer.id];
+            return (
+              <button
+                key={layer.id}
+                type="button"
+                onClick={() => toggleLayer(layer.id)}
+                className={cn(
+                  'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium border transition-colors',
+                  active
+                    ? 'text-[#292A24] border-transparent'
+                    : 'bg-transparent text-[#7E786B] border-[#292A24]/18 hover:text-[#292A24]'
+                )}
+                style={
+                  active
+                    ? { backgroundColor: layer.tint, borderColor: `${layer.color}40` }
+                    : undefined
+                }
+              >
+                <span
+                  className={cn('w-2 h-2 rounded-full transition-opacity', !active && 'opacity-40')}
+                  style={{ backgroundColor: layer.color }}
+                />
+                {layer.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Main Grid + Upcoming Sidebar */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -251,9 +409,12 @@ export const CalendarPage: React.FC = () => {
                   const iso = toISODate(day);
                   const inMonth = isSameMonth(day, cursorDate);
                   const isToday = isSameDay(day, new Date());
-                  const eventsForDay = state.events
+                  const eventsForDay = visibleEvents
                     .filter((e) => e.date === iso)
                     .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                  const birthdaysForDay = activeLayers.social
+                    ? birthdays.filter((b) => birthdayOccursOnDate(b, day))
+                    : [];
                   const isLoggedPeriod = Boolean(cycleSummary?.loggedDatesSet.has(iso));
                   const isEstPeriod = !isLoggedPeriod && Boolean(cycleSummary?.estimatedDatesSet.has(iso));
 
@@ -305,6 +466,20 @@ export const CalendarPage: React.FC = () => {
                         </button>
                       </div>
                       <div className="space-y-1">
+                        {birthdaysForDay.map((b) => (
+                          <div
+                            key={b.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setViewMode('birthdays');
+                            }}
+                            className="inline-flex w-full items-center gap-1 text-[10.5px] px-1.5 py-0.5 rounded-full bg-[#F7EEDB] text-[#8E651C] border border-[#C89332]/25 truncate"
+                            title={getBirthdayInfo(b, day).summaryText}
+                          >
+                            <Cake className="w-2.5 h-2.5 shrink-0 text-[#C89332]" />
+                            <span className="truncate font-medium">{b.name}</span>
+                          </div>
+                        ))}
                         {eventsForDay.slice(0, 3).map((ev) => (
                           <div
                             key={ev.id}
@@ -357,9 +532,12 @@ export const CalendarPage: React.FC = () => {
                 {weekDays.map((day) => {
                   const iso = toISODate(day);
                   const isToday = isSameDay(day, new Date());
-                  const evs = state.events
+                  const evs = visibleEvents
                     .filter((e) => e.date === iso)
                     .sort((a, b) => a.startTime.localeCompare(b.startTime));
+                  const bdays = activeLayers.social
+                    ? birthdays.filter((b) => birthdayOccursOnDate(b, day))
+                    : [];
                   return (
                     <div
                       key={iso}
@@ -392,6 +570,17 @@ export const CalendarPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="space-y-2 flex-1">
+                        {bdays.map((b) => (
+                          <div
+                            key={b.id}
+                            onClick={() => setViewMode('birthdays')}
+                            className="inline-flex w-full items-center gap-1.5 px-2 py-1 rounded-full bg-[#F7EEDB] text-[#8E651C] border border-[#C89332]/25 text-[11px] font-medium cursor-pointer"
+                            title={getBirthdayInfo(b, day).summaryText}
+                          >
+                            <Cake className="w-3 h-3 shrink-0 text-[#C89332]" />
+                            <span className="truncate">{b.name}</span>
+                          </div>
+                        ))}
                         {evs.map((ev) => (
                           <div
                             key={ev.id}
@@ -435,6 +624,24 @@ export const CalendarPage: React.FC = () => {
                   + Add block
                 </button>
               </div>
+              {activeLayers.social && dayBirthdays.length > 0 && (
+                <div className="flex flex-wrap gap-2 pb-1">
+                  {dayBirthdays.map((b) => {
+                    const info = getBirthdayInfo(b, cursorDate);
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setViewMode('birthdays')}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#F7EEDB] border border-[#C89332]/30 px-3 py-1 text-xs font-medium text-[#8E651C]"
+                      >
+                        <Cake className="w-3.5 h-3.5 text-[#C89332]" />
+                        {info.summaryText}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {dayEvents.length === 0 ? (
                 <div className="py-14 text-center">
                   <CalIcon className="w-8 h-8 text-[#7E786B]/50 mx-auto mb-2" />
@@ -478,11 +685,41 @@ export const CalendarPage: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* BIRTHDAYS TAB */}
+          {viewMode === 'birthdays' && (
+            <BirthdaysTab
+              birthdays={birthdays}
+              onAddBirthday={handleAddBirthday}
+              onDeleteBirthday={handleDeleteBirthday}
+            />
+          )}
         </div>
 
         {/* Upcoming Sidebar */}
         <aside className="xl:col-span-3 editorial-panel p-5 h-fit space-y-4">
           <h3 className="font-editorial text-2xl font-semibold">Upcoming</h3>
+          {upcomingBirthdays.length > 0 && (
+            <div className="space-y-2 pb-3 border-b border-[#292A24]/10">
+              <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8E651C]">
+                Birthdays
+              </p>
+              {upcomingBirthdays.map(({ entry, info }) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => setViewMode('birthdays')}
+                  className="w-full text-left flex items-center gap-2.5 p-2 rounded-xl bg-[#F7EEDB]/55 hover:bg-[#F7EEDB] transition-colors"
+                >
+                  <Cake className="w-4 h-4 text-[#C89332] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-[#292A24] truncate">{info.summaryText}</p>
+                    <p className="text-[10.5px] text-[#7E786B]">{info.dateLabel}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="space-y-3">
             {upcomingEvents.map((ev) => {
               const p = parseISO(ev.date);
@@ -538,18 +775,19 @@ export const CalendarPage: React.FC = () => {
               <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full px-3 py-2 text-sm editorial-input" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#5E594D] mb-1">Category</label>
+              <label className="block text-xs font-medium text-[#5E594D] mb-1">Life Rhythm Layer</label>
               <select
-                value={category}
+                value={layerId}
                 onChange={(e) => {
-                  const next = e.target.value as EventCategory;
-                  setCategory(next);
-                  setColor(CATEGORY_COLORS[next]);
+                  const nextLayer = e.target.value as LifeRhythmLayerId;
+                  setLayerId(nextLayer);
+                  setCategory(LAYER_BY_ID[nextLayer].defaultCategory);
+                  setColor(LAYER_BY_ID[nextLayer].color);
                 }}
                 className="w-full px-3 py-2 text-sm editorial-input"
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                {LIFE_RHYTHM_LAYERS.map((l) => (
+                  <option key={l.id} value={l.id}>{l.label}</option>
                 ))}
               </select>
             </div>
@@ -646,6 +884,14 @@ export const CalendarPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <SyncImportModal
+        open={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        googleConnected={googleConnected}
+        onToggleGoogleSync={handleToggleGoogleSync}
+        onImportEvents={handleImportIcsEvents}
+      />
     </div>
   );
 };

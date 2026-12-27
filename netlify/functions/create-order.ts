@@ -1,5 +1,4 @@
 import { createClient } from '@supabase/supabase-js';
-import { jsonResponse, type NetlifyEvent, type NetlifyResponse } from './_types';
 
 const PLAN_PRICES_PAISE: Record<string, number> = {
   pro_monthly: 29900, // ₹299/month
@@ -7,9 +6,19 @@ const PLAN_PRICES_PAISE: Record<string, number> = {
   lifetime: 499900,   // ₹4,999 one-time
 };
 
-export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
-  if (event.httpMethod !== 'POST') {
-    return jsonResponse(405, { error: 'Method not allowed' });
+function json(status: number, data: unknown): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+export default async (req: Request): Promise<Response> => {
+  if (req.method !== 'POST') {
+    return json(405, { error: 'Method not allowed' });
   }
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL;
@@ -17,33 +26,42 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
   const rzpKeyId = process.env.RAZORPAY_KEY_ID;
   const rzpKeySecret = process.env.RAZORPAY_KEY_SECRET;
 
-  if (!supabaseUrl || !serviceKey || !rzpKeyId || !rzpKeySecret) {
-    return jsonResponse(500, { error: 'Payment server environment variables are not configured.' });
+  // Return friendly unavailable response when Razorpay credentials are not set yet.
+  // Never simulate successful payments or grant access.
+  if (!rzpKeyId || !rzpKeySecret) {
+    return json(503, {
+      error: 'Payments are not enabled yet. Razorpay credentials are not configured.',
+      code: 'PAYMENTS_NOT_CONFIGURED',
+    });
   }
 
-  const authHeader = event.headers.authorization || event.headers.Authorization || '';
+  if (!supabaseUrl || !serviceKey) {
+    return json(500, { error: 'Supabase server environment variables are not configured.' });
+  }
+
+  const authHeader = req.headers.get('authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '');
   if (!token) {
-    return jsonResponse(401, { error: 'Authentication required.' });
+    return json(401, { error: 'Authentication required.' });
   }
 
   const admin = createClient(supabaseUrl, serviceKey);
   const { data: userData, error: userErr } = await admin.auth.getUser(token);
   if (userErr || !userData.user) {
-    return jsonResponse(401, { error: 'Invalid session token.' });
+    return json(401, { error: 'Invalid session token.' });
   }
 
   let body: Record<string, unknown> = {};
   try {
-    body = event.body ? (JSON.parse(event.body) as Record<string, unknown>) : {};
+    body = (await req.json()) as Record<string, unknown>;
   } catch {
-    return jsonResponse(400, { error: 'Invalid JSON request body.' });
+    return json(400, { error: 'Invalid JSON request body.' });
   }
 
   const planCode = String(body.planCode || 'pro_yearly');
   const amountPaise = PLAN_PRICES_PAISE[planCode];
   if (!amountPaise) {
-    return jsonResponse(400, { error: 'Invalid plan selected.' });
+    return json(400, { error: 'Invalid plan selected.' });
   }
 
   const basicAuth = Buffer.from(`${rzpKeyId}:${rzpKeySecret}`).toString('base64');
@@ -62,7 +80,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
   });
 
   if (!rzpResp.ok) {
-    return jsonResponse(502, { error: 'Failed to initialize Razorpay order.' });
+    return json(502, { error: 'Failed to initialize Razorpay order.' });
   }
 
   const order = (await rzpResp.json()) as { id: string };
@@ -77,13 +95,17 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
   });
 
   if (insertErr) {
-    return jsonResponse(500, { error: 'Could not record payment order.' });
+    return json(500, { error: 'Could not record payment order.' });
   }
 
-  return jsonResponse(200, {
+  return json(200, {
     keyId: rzpKeyId,
     razorpayOrderId: order.id,
     amountPaise,
     currency: 'INR',
   });
-}
+};
+
+export const config = {
+  path: ['/api/create-order', '/api/razorpay/create-order'],
+};

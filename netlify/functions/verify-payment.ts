@@ -1,44 +1,62 @@
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { jsonResponse, type NetlifyEvent, type NetlifyResponse } from './_types';
 
-export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
-  if (event.httpMethod !== 'POST') {
-    return jsonResponse(405, { error: 'Method not allowed' });
+function json(status: number, data: unknown): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+export default async (req: Request): Promise<Response> => {
+  if (req.method !== 'POST') {
+    return json(405, { error: 'Method not allowed' });
   }
 
   const supabaseUrl = process.env.VITE_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const rzpKeySecret = process.env.RAZORPAY_KEY_SECRET;
 
-  if (!supabaseUrl || !serviceKey || !rzpKeySecret) {
-    return jsonResponse(500, { error: 'Payment server environment variables are not configured.' });
+  // Return friendly unavailable response when Razorpay credentials are not set yet.
+  // Never simulate verification or grant entitlements without verified payment.
+  if (!rzpKeySecret) {
+    return json(503, {
+      error: 'Payments are not enabled yet. Razorpay credentials are not configured.',
+      code: 'PAYMENTS_NOT_CONFIGURED',
+    });
   }
 
-  const authHeader = event.headers.authorization || event.headers.Authorization || '';
+  if (!supabaseUrl || !serviceKey) {
+    return json(500, { error: 'Supabase server environment variables are not configured.' });
+  }
+
+  const authHeader = req.headers.get('authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '');
   if (!token) {
-    return jsonResponse(401, { error: 'Authentication required.' });
+    return json(401, { error: 'Authentication required.' });
   }
 
   const admin = createClient(supabaseUrl, serviceKey);
   const { data: userData, error: userErr } = await admin.auth.getUser(token);
   if (userErr || !userData.user) {
-    return jsonResponse(401, { error: 'Invalid session token.' });
+    return json(401, { error: 'Invalid session token.' });
   }
 
   let body: Record<string, unknown> = {};
   try {
-    body = event.body ? (JSON.parse(event.body) as Record<string, unknown>) : {};
+    body = (await req.json()) as Record<string, unknown>;
   } catch {
-    return jsonResponse(400, { error: 'Invalid JSON request body.' });
+    return json(400, { error: 'Invalid JSON request body.' });
   }
 
   const razorpay_order_id = String(body.razorpay_order_id || '');
   const razorpay_payment_id = String(body.razorpay_payment_id || '');
   const razorpay_signature = String(body.razorpay_signature || '');
   if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-    return jsonResponse(400, { error: 'Missing payment verification fields.' });
+    return json(400, { error: 'Missing payment verification fields.' });
   }
 
   // True constant-time HMAC-SHA256 verification
@@ -50,7 +68,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
   const expectedBuf = Buffer.from(expectedHex, 'utf8');
   const receivedBuf = Buffer.from(razorpay_signature, 'utf8');
   if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
-    return jsonResponse(400, { error: 'Invalid payment signature.' });
+    return json(400, { error: 'Invalid payment signature.' });
   }
 
   const { data: order, error: orderFetchErr } = await admin
@@ -61,17 +79,17 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     .single();
 
   if (orderFetchErr || !order) {
-    return jsonResponse(404, { error: 'Order not found.' });
+    return json(404, { error: 'Order not found.' });
   }
 
   // Idempotency guard: prevent duplicate payment/entitlement processing on replay
   if (order.status === 'paid') {
-    return jsonResponse(200, { verified: true, alreadyProcessed: true });
+    return json(200, { verified: true, alreadyProcessed: true });
   }
 
   // Failed/refunded orders must never grant entitlements
   if (order.status !== 'created') {
-    return jsonResponse(409, { error: 'Order is not eligible for payment verification.' });
+    return json(409, { error: 'Order is not eligible for payment verification.' });
   }
 
   // SECURITY: strictly trust plan_code stored in DB order — never client body
@@ -88,11 +106,10 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
   });
 
   if (paymentErr) {
-    // Unique constraint violation on razorpay_payment_id means already recorded
     if (paymentErr.code === '23505') {
-      return jsonResponse(200, { verified: true, alreadyProcessed: true });
+      return json(200, { verified: true, alreadyProcessed: true });
     }
-    return jsonResponse(500, { error: 'Failed to record payment.' });
+    return json(500, { error: 'Failed to record payment.' });
   }
 
   const { error: orderUpdateErr } = await admin
@@ -102,7 +119,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     .eq('user_id', userData.user.id);
 
   if (orderUpdateErr) {
-    return jsonResponse(500, { error: 'Failed to finalize order status.' });
+    return json(500, { error: 'Failed to finalize order status.' });
   }
 
   const periodEnd =
@@ -121,7 +138,7 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
   );
 
   if (entErr) {
-    return jsonResponse(500, { error: 'Payment recorded, but entitlement activation failed. Contact support.' });
+    return json(500, { error: 'Payment recorded, but entitlement activation failed. Contact support.' });
   }
 
   await admin
@@ -129,5 +146,9 @@ export async function handler(event: NetlifyEvent): Promise<NetlifyResponse> {
     .update({ plan_name: `Becoming Me ${verifiedPlan.replace('_', ' ')}` })
     .eq('id', userData.user.id);
 
-  return jsonResponse(200, { verified: true });
-}
+  return json(200, { verified: true });
+};
+
+export const config = {
+  path: ['/api/verify-payment', '/api/razorpay/verify-payment'],
+};
