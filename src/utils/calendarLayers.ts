@@ -49,6 +49,24 @@ export const LAYER_BY_ID: Record<LifeRhythmLayerId, LifeRhythmLayer> = {
   finance: LIFE_RHYTHM_LAYERS[3],
 };
 
+/** Deduplicated unique earthy color swatches for events */
+export const UNIQUE_EVENT_COLORS: { hex: string; name: string }[] = [
+  { hex: '#C94F32', name: 'Terracotta' },
+  { hex: '#54745A', name: 'Sage' },
+  { hex: '#C89332', name: 'Amber' },
+  { hex: '#5C7B8E', name: 'Slate Blue' },
+  { hex: '#7D687A', name: 'Muted Plum' },
+];
+
+export interface ImportedIcsRecord {
+  id: string;
+  fileName: string;
+  importedAt: string; // YYYY-MM-DD
+  eventCount: number;
+  layerId: LifeRhythmLayerId;
+  eventIds: string[];
+}
+
 /** Resolve an event's Life Rhythm layer using explicit mapping first, then category/color fallback. */
 export function resolveEventLayer(
   ev: CalendarEvent,
@@ -269,8 +287,9 @@ export function parseIcsFile(content: string): ParsedIcsEvent[] {
 // -----------------------------------------------------------------------------
 const BIRTHDAYS_KEY = 'becoming_me_birthdays_v1';
 const ACTIVE_LAYERS_KEY = 'becoming_me_calendar_layers_v1';
+const LAYER_LABELS_KEY = 'becoming_me_calendar_layer_labels_v1';
 const EVENT_LAYER_MAP_KEY = 'becoming_me_event_layers_v1';
-const GCAL_KEY = 'becoming_me_gcal_status_v1';
+const ICS_IMPORTS_KEY = 'becoming_me_ics_imports_v1';
 
 export function loadBirthdays(): BirthdayEntry[] {
   try {
@@ -334,17 +353,45 @@ export function saveEventLayerMap(map: Record<string, LifeRhythmLayerId>) {
   }
 }
 
-export function loadGoogleCalendarConnected(): boolean {
+export function loadLayerLabels(): Record<LifeRhythmLayerId, string> {
+  const defaults: Record<LifeRhythmLayerId, string> = {
+    focus: LAYER_BY_ID.focus.label,
+    wellness: LAYER_BY_ID.wellness.label,
+    social: LAYER_BY_ID.social.label,
+    finance: LAYER_BY_ID.finance.label,
+  };
   try {
-    return localStorage.getItem(GCAL_KEY) === 'connected';
+    const raw = localStorage.getItem(LAYER_LABELS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return { ...defaults, ...parsed };
   } catch {
-    return false;
+    return defaults;
   }
 }
 
-export function saveGoogleCalendarConnected(connected: boolean) {
+export function saveLayerLabels(labels: Record<LifeRhythmLayerId, string>) {
   try {
-    localStorage.setItem(GCAL_KEY, connected ? 'connected' : 'disconnected');
+    localStorage.setItem(LAYER_LABELS_KEY, JSON.stringify(labels));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadIcsImports(): ImportedIcsRecord[] {
+  try {
+    const raw = localStorage.getItem(ICS_IMPORTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveIcsImports(records: ImportedIcsRecord[]) {
+  try {
+    localStorage.setItem(ICS_IMPORTS_KEY, JSON.stringify(records));
   } catch {
     // ignore
   }

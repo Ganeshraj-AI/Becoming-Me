@@ -1,28 +1,30 @@
 import React, { useRef, useState } from 'react';
-import { Upload, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
+import { Upload, FileText, Trash2 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import {
   LIFE_RHYTHM_LAYERS,
   parseIcsFile,
+  type ImportedIcsRecord,
   type LifeRhythmLayerId,
   type ParsedIcsEvent,
 } from '../../utils/calendarLayers';
-import { cn } from '../../utils/cn';
 
 interface SyncImportModalProps {
   open: boolean;
   onClose: () => void;
-  googleConnected: boolean;
-  onToggleGoogleSync: () => void;
-  onImportEvents: (events: ParsedIcsEvent[], layerId: LifeRhythmLayerId) => void;
+  layerLabels: Record<LifeRhythmLayerId, string>;
+  importedRecords: ImportedIcsRecord[];
+  onImportEvents: (events: ParsedIcsEvent[], layerId: LifeRhythmLayerId, fileName: string) => void;
+  onRemoveImport: (recordId: string) => void;
 }
 
 export const SyncImportModal: React.FC<SyncImportModalProps> = ({
   open,
   onClose,
-  googleConnected,
-  onToggleGoogleSync,
+  layerLabels,
+  importedRecords,
   onImportEvents,
+  onRemoveImport,
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const [selectedLayer, setSelectedLayer] = useState<LifeRhythmLayerId>('focus');
@@ -55,10 +57,11 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
 
   const handleConfirmImport = () => {
     if (!parsedEvents || parsedEvents.length === 0) return;
-    onImportEvents(parsedEvents, selectedLayer);
+    onImportEvents(parsedEvents, selectedLayer, fileName || 'calendar.ics');
     setParsedEvents(null);
     setFileName('');
     setParseError(null);
+    if (fileRef.current) fileRef.current.value = '';
     onClose();
   };
 
@@ -66,6 +69,7 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
     setParsedEvents(null);
     setFileName('');
     setParseError(null);
+    if (fileRef.current) fileRef.current.value = '';
     onClose();
   };
 
@@ -73,19 +77,18 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
     <Modal
       open={open}
       onClose={handleClose}
-      title="Sync & Import"
-      subtitle="Bring in timetables, holidays, or connect an external calendar."
+      title="Import .ics"
+      subtitle="Bring in timetables, holidays, or saved calendars from an .ics file."
     >
       <div className="space-y-5">
-        {/* Option 1: .ics File Import */}
-        <section className="rounded-2xl border border-[#292A24]/12 bg-[#FBF5EA]/70 p-4 space-y-3">
+        <div className="rounded-2xl border border-[#292A24]/12 bg-[#FBF5EA]/70 p-5 space-y-4">
           <div className="flex items-start gap-2.5">
             <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFE0C9] text-[#292A24]">
               <Upload className="h-4 w-4" />
             </span>
             <div>
               <h3 className="font-editorial text-lg font-semibold leading-tight text-[#292A24]">
-                Import .ics file
+                Choose a calendar file
               </h3>
               <p className="text-xs text-[#5E594D] mt-0.5">
                 Reads titles, dates, times, descriptions, and basic recurrence rules.
@@ -105,7 +108,7 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
               >
                 {LIFE_RHYTHM_LAYERS.map((layer) => (
                   <option key={layer.id} value={layer.id}>
-                    {layer.label}
+                    {layerLabels[layer.id] || layer.label}
                   </option>
                 ))}
               </select>
@@ -115,10 +118,10 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#292A24]/25 bg-white/75 px-3 py-2 text-xs font-medium text-[#292A24] hover:border-[#C94F32] transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#292A24]/25 bg-white/75 px-3 py-2 text-xs font-medium text-[#292A24] hover:border-[#C94F32] transition-colors truncate"
               >
-                <Upload className="h-3.5 w-3.5 text-[#C94F32]" />
-                {fileName ? fileName : 'Choose .ics file'}
+                <Upload className="h-3.5 w-3.5 shrink-0 text-[#C94F32]" />
+                <span className="truncate">{fileName ? fileName : 'Choose .ics file'}</span>
               </button>
               <input
                 ref={fileRef}
@@ -149,60 +152,52 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
               </button>
             </div>
           )}
-        </section>
+        </div>
 
-        {/* Option 2: Google Calendar Sync (Optional Stub/Hook) */}
-        <section className="rounded-2xl border border-[#292A24]/12 bg-[#FBF5EA]/70 p-4 space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E7EEF2] text-[#5C7B8E]">
-                <RefreshCw className="h-4 w-4" />
-              </span>
-              <div>
-                <h3 className="font-editorial text-lg font-semibold leading-tight text-[#292A24]">
-                  Google Calendar Sync
-                </h3>
-                <p className="text-xs text-[#5E594D] mt-0.5">
-                  Optional two-way OAuth sync placeholder ready for API integration.
-                </p>
-              </div>
-            </div>
-
-            <span
-              className={cn(
-                'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-medium border',
-                googleConnected
-                  ? 'bg-[#E7EFE8] text-[#3C5641] border-[#54745A]/25'
-                  : 'bg-white/70 text-[#7E786B] border-[#292A24]/12'
-              )}
-            >
-              {googleConnected ? (
-                <CheckCircle2 className="h-3 w-3 text-[#54745A]" />
-              ) : (
-                <Circle className="h-2.5 w-2.5 text-[#9C9486]" />
-              )}
-              {googleConnected ? 'Connected' : 'Not connected'}
+        {/* Imported Calendars Tracker */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h4 className="font-editorial text-lg font-semibold text-[#292A24]">
+              Imported Calendars
+            </h4>
+            <span className="text-[11px] text-[#7E786B]">
+              {importedRecords.length} {importedRecords.length === 1 ? 'file' : 'files'}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <p className="text-[11px] text-[#7E786B]">
-              Connecting Google Calendar is completely optional.
+          {importedRecords.length === 0 ? (
+            <p className="text-xs text-[#7E786B] rounded-xl border border-dashed border-[#292A24]/14 bg-[#FBF5EA]/45 px-4 py-4 text-center">
+              No .ics files imported yet.
             </p>
-            <button
-              type="button"
-              onClick={onToggleGoogleSync}
-              className={cn(
-                'rounded-full px-4 py-1.5 text-xs font-medium transition-colors border',
-                googleConnected
-                  ? 'border-[#292A24]/18 bg-white text-[#5E594D] hover:bg-[#EFE0C9]/50'
-                  : 'border-[#5C7B8E] bg-[#5C7B8E] text-white hover:bg-[#4B6677]'
-              )}
-            >
-              {googleConnected ? 'Disconnect' : 'Connect Google Calendar'}
-            </button>
-          </div>
-        </section>
+          ) : (
+            <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
+              {importedRecords.map((rec) => (
+                <div
+                  key={rec.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#292A24]/10 bg-[#FBF5EA]/75 px-3.5 py-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileText className="h-4 w-4 shrink-0 text-[#5C7B8E]" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[#292A24] truncate">{rec.fileName}</p>
+                      <p className="text-[10.5px] text-[#7E786B]">
+                        {rec.eventCount} {rec.eventCount === 1 ? 'event' : 'events'} · Imported {rec.importedAt}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveImport(rec.id)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#9E3F2C] hover:bg-[#D94B37]/10 transition-colors"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   );
