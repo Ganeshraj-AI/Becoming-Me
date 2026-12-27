@@ -1,0 +1,16 @@
+{
+  "name": "Becoming Me — Personal Life Planner",
+  "short_name": "Becoming Me",
+  "description": "Your life. Your pace. Your becoming. A personal space to grow, reflect, organize and become the person you want to be.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F0E2",
+  "theme_color": "#C94F32",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

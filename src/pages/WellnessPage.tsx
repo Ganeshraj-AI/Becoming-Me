@@ -1,0 +1,722 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { Plus, RotateCcw, Star, Trash2, Check } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { getTodayISO } from '../utils/format';
+import { cn } from '../utils/cn';
+import { PageHeroBanner } from '../components/ui/PageHeroBanner';
+import { CycleCareCard } from '../components/wellness/CycleCareCard';
+import { CalendarHeart } from 'lucide-react';
+
+// Deterministic starfield for the night sky card
+const STARS = [
+  [12, 14, 1.3], [22, 8, 0.9], [34, 18, 1.1], [48, 10, 0.8], [62, 16, 1.4],
+  [78, 9, 1.0], [88, 20, 1.2], [93, 35, 0.9], [82, 48, 1.1], [70, 28, 0.7],
+  [18, 32, 1.0], [8, 44, 0.8], [28, 56, 1.2], [14, 72, 1.0], [42, 66, 0.9],
+  [58, 76, 1.1], [76, 70, 1.3], [90, 62, 0.8], [66, 52, 0.9], [36, 40, 0.7],
+  [52, 26, 1.0], [84, 78, 1.0], [26, 82, 0.8], [46, 86, 1.2], [72, 88, 0.9],
+  [15, 22, 0.7], [95, 14, 1.1], [6, 62, 1.2], [60, 6, 0.8], [30, 12, 0.9],
+];
+
+const SLEEP_MIN_MINUTES = 4 * 60; // 4h 00m
+const SLEEP_MAX_MINUTES = 11 * 60; // 11h 00m
+
+function formatSleepHM(totalMinutes: number) {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return { h, m };
+}
+
+function addMinutesToTime(timeHHMM: string, minsToAdd: number): string {
+  const [bh, bm] = timeHHMM.split(':').map(Number);
+  const total = ((bh || 0) * 60 + (bm || 0) + minsToAdd) % (24 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+export const WellnessPage: React.FC = () => {
+  const { state, addWaterLog, deleteWaterLog, saveSleepLog, addMeditationLog, updateCycleSettings, notify } = useApp();
+  const today = getTodayISO();
+
+  // ===========================================================================
+  // 1. WATER TRACKER — Pouring Pitcher & Ice Cubes
+  // ===========================================================================
+  const [waterGoalGlasses, setWaterGoalGlasses] = useState(8);
+  const [glassSizeMl, setGlassSizeMl] = useState(250);
+  const [isPouring, setIsPouring] = useState(false);
+
+  const todayWaterLogs = useMemo(
+    () => state.waterLogs.filter((w) => w.date === today),
+    [state.waterLogs, today]
+  );
+  const todayWaterTotal = todayWaterLogs.reduce((s, w) => s + w.amountMl, 0);
+  const glassesDrunk = Math.round(todayWaterTotal / Math.max(1, glassSizeMl));
+  const waterPct = Math.min(100, Math.round((todayWaterTotal / Math.max(1, waterGoalGlasses * glassSizeMl)) * 100));
+
+  // Tapered glass cavity y range: 86 (top rim) -> 222 (bottom) => 136px
+  const fillHeight = (waterPct / 100) * 134;
+  const surfaceY = 222 - fillHeight;
+
+  const handlePourGlass = () => {
+    setIsPouring(true);
+    addWaterLog(glassSizeMl);
+    window.setTimeout(() => setIsPouring(false), 1100);
+  };
+
+  // ===========================================================================
+  // 2. BREATHING — 8-Petal Translucent Blooming Flower
+  // ===========================================================================
+  const inhaleSec = 4;
+  const exhaleSec = 6;
+  const [breathingActive, setBreathingActive] = useState(false);
+  const [phase, setPhase] = useState<'inhale' | 'exhale'>('inhale');
+  const [phaseLeft, setPhaseLeft] = useState(inhaleSec);
+  const [cyclesDone, setCyclesDone] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!breathingActive) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((e) => e + 1);
+      setPhaseLeft((t) => {
+        if (t <= 1) {
+          setPhase((prev) => {
+            if (prev === 'exhale') {
+              setCyclesDone((c) => c + 1);
+              setPhaseLeft(inhaleSec);
+              return 'inhale';
+            }
+            setPhaseLeft(exhaleSec);
+            return 'exhale';
+          });
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [breathingActive]);
+
+  const finishBreathing = () => {
+    setBreathingActive(false);
+    const mins = Math.max(1, Math.round(elapsedSec / 60));
+    addMeditationLog(mins, '4-6 Calm', Math.max(1, cyclesDone));
+    setCyclesDone(0);
+    setElapsedSec(0);
+    setPhase('inhale');
+    setPhaseLeft(inhaleSec);
+  };
+
+  const totalMedMin = state.meditationLogs.reduce((s, m) => s + m.durationMinutes, 0);
+
+  // ===========================================================================
+  // 3. SLEEP TRACKER — True Pointer-Draggable Moon on Semicircle Arc
+  // ===========================================================================
+  const todaySleep = state.sleepLogs.find((s) => s.date === today);
+  const [sleepMinutes, setSleepMinutes] = useState<number>(
+    todaySleep?.durationMinutes
+      ? Math.min(SLEEP_MAX_MINUTES, Math.max(SLEEP_MIN_MINUTES, todaySleep.durationMinutes))
+      : 330 // 5h 30m default visual starting point until saved
+  );
+  const [bedTime] = useState(todaySleep?.bedTime || '23:00');
+  const [sleepQuality, setSleepQuality] = useState(todaySleep?.quality || 4);
+  const [draggingMoon, setDraggingMoon] = useState(false);
+  const arcSvgRef = useRef<SVGSVGElement>(null);
+
+  // Semicircle geometry inside viewBox 0 0 280 200
+  const cx = 140;
+  const cy = 148;
+  const r = 98;
+  const ratio = (sleepMinutes - SLEEP_MIN_MINUTES) / (SLEEP_MAX_MINUTES - SLEEP_MIN_MINUTES);
+  // Angle goes from PI (left, 4h) through PI/2 (top, 7.5h) to 0 (right, 11h)
+  const theta = Math.PI - ratio * Math.PI;
+  const moonX = cx + r * Math.cos(theta);
+  const moonY = cy - r * Math.sin(theta);
+
+  const trackPath = `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`;
+  const activePath = `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${moonX} ${moonY}`;
+
+  const updateFromPointer = (clientX: number, clientY: number) => {
+    const svg = arcSvgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const px = ((clientX - rect.left) / rect.width) * 280;
+    const py = ((clientY - rect.top) / rect.height) * 200;
+    const dx = px - cx;
+    const dy = cy - py;
+    // Clamp to upper semicircle
+    let ang = Math.atan2(Math.max(0, dy), dx);
+    if (ang < 0) ang = dx < 0 ? Math.PI : 0;
+    const nextRatio = Math.min(1, Math.max(0, (Math.PI - ang) / Math.PI));
+    const rawMins = SLEEP_MIN_MINUTES + nextRatio * (SLEEP_MAX_MINUTES - SLEEP_MIN_MINUTES);
+    // Snap cleanly to 15-minute increments
+    setSleepMinutes(Math.round(rawMins / 15) * 15);
+  };
+
+  useEffect(() => {
+    if (!draggingMoon) return;
+    const onMove = (e: PointerEvent) => updateFromPointer(e.clientX, e.clientY);
+    const onUp = () => setDraggingMoon(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingMoon]);
+
+  const { h: sleepH, m: sleepM } = formatSleepHM(sleepMinutes);
+  const sleepChartData = useMemo(
+    () =>
+      [...state.sleepLogs]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(-7)
+        .map((s) => ({ date: s.date.slice(5), hours: Number((s.durationMinutes / 60).toFixed(1)) })),
+    [state.sleepLogs]
+  );
+  const avgSleepHours = useMemo(() => {
+    if (state.sleepLogs.length === 0) return '0.0';
+    return (state.sleepLogs.reduce((s, l) => s + l.durationMinutes, 0) / state.sleepLogs.length / 60).toFixed(1);
+  }, [state.sleepLogs]);
+
+  // 8-petal flower angles
+  const petals = Array.from({ length: 8 }, (_, i) => i * 45);
+
+  return (
+    <div className="min-h-screen paper-texture p-5 sm:p-8 lg:p-10 space-y-7">
+      <PageHeroBanner
+        eyebrow="Body, Rest & Stillness"
+        title="Wellness"
+        scriptLine="Hydrate, breathe softly, notice how you slept."
+        imageSrc="/images/moment-arch.jpg"
+        accentColor="#668B9D"
+      >
+        <span className="text-[11px] font-medium px-3 py-1 rounded-full bg-[#FBF5EA]/90 border border-[#292A24]/14">
+          {glassesDrunk} of {waterGoalGlasses} glasses
+        </span>
+        <span className="text-[11px] font-medium px-3 py-1 rounded-full bg-[#FBF5EA]/90 border border-[#292A24]/14">
+          {avgSleepHours}h avg sleep
+        </span>
+        <span className="text-[11px] font-medium px-3 py-1 rounded-full bg-[#FBF5EA]/90 border border-[#292A24]/14">
+          {totalMedMin}m breathing
+        </span>
+      </PageHeroBanner>
+
+      {/* =====================================================================
+          SIGNATURE 3-CARD INTERACTIVE WELLNESS ROW
+      ====================================================================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-7 items-start">
+        {/* -----------------------------------------------------------------
+            1. WATER CARD — Pouring Pitcher & Ice Cubes
+        ------------------------------------------------------------------ */}
+        <div className="space-y-3.5">
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#EAF4FC] to-[#DCECF9] border border-[#292A24]/8 shadow-[0_8px_28px_rgba(45,94,138,0.08)] p-6 flex flex-col justify-between min-h-[390px]">
+            {/* Top-left serif readout */}
+            <div className="flex items-start justify-between">
+              <div className="font-editorial text-[#1D4870] leading-none">
+                <span className="text-[42px] font-bold tabular-nums">{glassesDrunk}</span>
+                <span className="text-[22px] font-medium opacity-90 ml-1.5">of {waterGoalGlasses}</span>
+              </div>
+              <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/70 text-[#2E5D88] tabular-nums">
+                {todayWaterTotal} ml
+              </span>
+            </div>
+
+            {/* Illustrated Pitcher + Tapered Glass + Pour Stream + Ice Cubes */}
+            <div className="flex items-center justify-center my-2">
+              <svg viewBox="0 0 260 246" className="w-[248px] h-[234px] select-none">
+                <defs>
+                  <clipPath id="pour-glass-clip">
+                    <path d="M68 88 L178 88 L161 214 Q160 222 150 222 L96 222 Q86 222 85 214 Z" />
+                  </clipPath>
+                  <linearGradient id="pour-water-fill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#89BCE8" />
+                    <stop offset="100%" stopColor="#4A86BC" />
+                  </linearGradient>
+                </defs>
+
+                {/* Tabletop shadow */}
+                <ellipse cx="123" cy="227" rx="56" ry="7" fill="#4A86BC" opacity="0.16" />
+
+                {/* Tilted Glass Pitcher */}
+                <motion.g
+                  animate={{ rotate: isPouring ? -22 : -4 }}
+                  transition={{ type: 'spring', stiffness: 180, damping: 16 }}
+                  style={{ originX: '188px', originY: '66px' }}
+                >
+                  {/* Pitcher handle */}
+                  <path
+                    d="M192 26 C214 6, 232 24, 214 48"
+                    fill="none"
+                    stroke="#7FA8CC"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                  />
+                  {/* Pitcher body */}
+                  <path
+                    d="M168 48 L194 18 L224 44 L214 70 Q206 82 186 78 L162 70 Q158 60 168 48 Z"
+                    fill="rgba(255,255,255,0.65)"
+                    stroke="#7FA8CC"
+                    strokeWidth="2"
+                  />
+                  {/* Water inside pitcher */}
+                  <path
+                    d="M168 58 L216 58 L212 69 Q204 79 186 75 L164 68 Z"
+                    fill="#78B1E0"
+                    opacity="0.88"
+                  />
+                  {/* Highlight */}
+                  <path d="M195 66 Q204 68 209 62" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" opacity="0.85" />
+                </motion.g>
+
+                {/* Animated Pouring Water Stream */}
+                <AnimatePresence>
+                  {isPouring && (
+                    <motion.path
+                      key="stream"
+                      initial={{ opacity: 0, pathLength: 0 }}
+                      animate={{ opacity: 1, pathLength: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.25 }}
+                      d={`M162 62 Q132 104, 126 ${Math.max(104, surfaceY + 8)}`}
+                      fill="none"
+                      stroke="#7BB2E0"
+                      strokeWidth="9"
+                      strokeLinecap="round"
+                    />
+                  )}
+                </AnimatePresence>
+
+                {/* Tapered Glass Back */}
+                <path
+                  d="M68 88 L178 88 L161 214 Q160 222 150 222 L96 222 Q86 222 85 214 Z"
+                  fill="rgba(255,255,255,0.45)"
+                />
+
+                {/* Water Inside Glass */}
+                <g clipPath="url(#pour-glass-clip)">
+                  <motion.g
+                    initial={false}
+                    animate={{ y: surfaceY }}
+                    transition={{ type: 'spring', stiffness: 75, damping: 16 }}
+                  >
+                    {/* Back wave */}
+                    <motion.path
+                      animate={{ x: [0, -28, 0] }}
+                      transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
+                      d="M40 2 Q72 -7, 106 2 T174 2 T230 2 L230 160 L40 160 Z"
+                      fill="#9BC7EC"
+                      opacity="0.65"
+                    />
+                    {/* Front main wave */}
+                    <motion.path
+                      animate={{ x: [-22, 10, -22] }}
+                      transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
+                      d="M40 6 Q76 13, 112 6 T182 6 T230 6 L230 160 L40 160 Z"
+                      fill="url(#pour-water-fill)"
+                    />
+
+                    {/* Translucent Ice Cubes bobbing gently */}
+                    {waterPct >= 15 && (
+                      <>
+                        <motion.rect
+                          x="90" y="-4" width="22" height="22" rx="6"
+                          transform="rotate(-12 101 7)"
+                          fill="rgba(255,255,255,0.52)" stroke="white" strokeWidth="1.5"
+                          animate={{ y: [0, 3, 0] }}
+                          transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
+                        />
+                        <motion.rect
+                          x="114" y="-1" width="22" height="22" rx="6"
+                          transform="rotate(9 125 10)"
+                          fill="rgba(255,255,255,0.48)" stroke="white" strokeWidth="1.5"
+                          animate={{ y: [2, -2, 2] }}
+                          transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut' }}
+                        />
+                        <motion.rect
+                          x="138" y="-3" width="20" height="20" rx="5"
+                          transform="rotate(18 148 7)"
+                          fill="rgba(255,255,255,0.45)" stroke="white" strokeWidth="1.5"
+                          animate={{ y: [-1, 3, -1] }}
+                          transition={{ duration: 2.9, repeat: Infinity, ease: 'easeInOut' }}
+                        />
+                      </>
+                    )}
+
+                    {/* Rising Bubbles */}
+                    {waterPct >= 12 && (
+                      <>
+                        {[110, 122, 130, 116, 128].map((bx, i) => (
+                          <motion.circle
+                            key={i}
+                            cx={bx}
+                            cy={46 + i * 10}
+                            r={1.6 + (i % 3) * 0.7}
+                            fill="white"
+                            opacity="0.6"
+                            animate={{ y: [0, -34], opacity: [0.65, 0] }}
+                            transition={{ duration: 2.2 + i * 0.35, repeat: Infinity, delay: i * 0.4 }}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </motion.g>
+                </g>
+
+                {/* Measurement ticks */}
+                {[110, 130, 150, 170, 190].map((ty, idx) => (
+                  <line
+                    key={ty}
+                    x1={idx % 2 === 0 ? 148 : 154}
+                    y1={ty}
+                    x2={166 - idx * 1.4}
+                    y2={ty - 2}
+                    stroke="white"
+                    strokeOpacity="0.85"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                ))}
+
+                {/* Glass outline & reflections */}
+                <path
+                  d="M68 88 L178 88 L161 214 Q160 222 150 222 L96 222 Q86 222 85 214 Z"
+                  fill="none"
+                  stroke="#9ABBD8"
+                  strokeWidth="2.2"
+                />
+                <path d="M84 102 L96 206" stroke="white" strokeWidth="4.5" strokeLinecap="round" opacity="0.55" />
+                <ellipse cx="123" cy="88" rx="55" ry="6.5" fill="rgba(255,255,255,0.28)" stroke="#9ABBD8" strokeWidth="1.6" />
+              </svg>
+            </div>
+
+            {/* Primary CTA: + Pour a glass */}
+            <button
+              onClick={handlePourGlass}
+              className="w-full py-3 rounded-2xl bg-[#2E5D88] text-white text-sm font-medium hover:bg-[#234B6F] active:scale-[0.985] transition-all shadow-[0_6px_18px_rgba(46,93,136,0.28)] inline-flex items-center justify-center gap-2"
+            >
+              <Plus className="w-4 h-4" /> Pour a glass
+            </button>
+          </div>
+
+          <div className="px-1 flex items-start justify-between gap-2">
+            <div>
+              <h3 className="font-editorial text-[22px] font-bold text-[#292A24] leading-tight">
+                Stay gently hydrated
+              </h3>
+              <p className="text-xs text-[#5E594D] mt-1 leading-relaxed">
+                Every tap pours {glassSizeMl} ml and logs it directly to today's history.
+              </p>
+            </div>
+            <select
+              value={waterGoalGlasses}
+              onChange={(e) => setWaterGoalGlasses(Number(e.target.value))}
+              className="text-[11px] px-2.5 py-1 rounded-full editorial-input shrink-0"
+              title="Daily glass goal"
+            >
+              {[6, 8, 10, 12].map((n) => (
+                <option key={n} value={n}>{n} glasses</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* -----------------------------------------------------------------
+            2. BREATHING CARD — 8-Petal Translucent Blooming Flower
+        ------------------------------------------------------------------ */}
+        <div className="space-y-3.5">
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#DDF6EC] via-[#D8EBF4] to-[#DAD5F6] border border-[#292A24]/8 shadow-[0_8px_28px_rgba(92,130,126,0.12)] p-6 flex flex-col items-center justify-center min-h-[390px]">
+            <button
+              onClick={() => {
+                if (!breathingActive && elapsedSec === 0) {
+                  setPhase('inhale');
+                  setPhaseLeft(inhaleSec);
+                }
+                setBreathingActive((a) => !a);
+              }}
+              className="relative w-64 h-64 flex items-center justify-center focus:outline-none group"
+              aria-label={breathingActive ? 'Pause breathing' : 'Begin breathing'}
+            >
+              {/* Rotating & Blooming 8-Petal Flower */}
+              <motion.div
+                animate={{
+                  rotate: breathingActive ? (phase === 'inhale' ? 70 : 0) : 15,
+                  scale: breathingActive ? (phase === 'inhale' ? 1.18 : 0.72) : 1,
+                }}
+                transition={{
+                  duration: breathingActive ? (phase === 'inhale' ? inhaleSec : exhaleSec) : 0.9,
+                  ease: 'easeInOut',
+                }}
+                className="relative w-44 h-44 flex items-center justify-center"
+              >
+                {petals.map((deg, idx) => {
+                  const isMint = idx % 2 === 0;
+                  return (
+                    <motion.span
+                      key={deg}
+                      style={{
+                        transform: `rotate(${deg}deg) translateY(-28px)`,
+                        background: isMint
+                          ? 'radial-gradient(circle at 35% 30%, rgba(182, 238, 218, 0.8), rgba(112, 198, 178, 0.45))'
+                          : 'radial-gradient(circle at 35% 30%, rgba(206, 204, 248, 0.8), rgba(154, 152, 224, 0.42))',
+                      }}
+                      className="absolute w-24 h-24 rounded-full mix-blend-multiply border border-white/30"
+                    />
+                  );
+                })}
+              </motion.div>
+
+              {/* Center Editorial Prompt */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="font-editorial text-[28px] font-bold text-[#1F3A3D] leading-none group-hover:scale-105 transition-transform">
+                  {breathingActive ? (phase === 'inhale' ? 'Inhale' : 'Exhale') : 'Begin'}
+                </span>
+                {breathingActive && (
+                  <span className="font-editorial text-lg text-[#1F3A3D]/80 mt-1 tabular-nums">
+                    {phaseLeft}s
+                  </span>
+                )}
+              </div>
+            </button>
+
+            {/* Bottom floating session controls when active or paused mid-session */}
+            {(breathingActive || elapsedSec > 0) && (
+              <div className="absolute bottom-5 inset-x-6 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium px-3 py-1 rounded-full bg-white/75 text-[#292A24] tabular-nums">
+                  {cyclesDone} cycles · {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, '0')}
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => {
+                      setBreathingActive(false);
+                      setCyclesDone(0);
+                      setElapsedSec(0);
+                      setPhase('inhale');
+                      setPhaseLeft(inhaleSec);
+                    }}
+                    className="p-1.5 rounded-full bg-white/80 text-[#292A24]"
+                    title="Reset"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={finishBreathing}
+                    className="px-3.5 py-1.5 rounded-full bg-[#3C5541] text-white text-xs font-medium inline-flex items-center gap-1"
+                  >
+                    <Check className="w-3 h-3" /> Save (+15 XP)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="px-1">
+            <h3 className="font-editorial text-[22px] font-bold text-[#292A24] leading-tight">
+              Breathe for a minute
+            </h3>
+            <p className="text-xs text-[#5E594D] mt-1 leading-relaxed">
+              Four seconds in, six out. The minutes count as meditation.
+            </p>
+          </div>
+        </div>
+
+        {/* -----------------------------------------------------------------
+            3. SLEEP CARD — True Pointer-Draggable Moon on Starry Arc
+        ------------------------------------------------------------------ */}
+        <div className="space-y-3.5">
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#171D35] via-[#272844] to-[#4A3F61] border border-[#292A24]/10 shadow-[0_12px_32px_rgba(23,29,53,0.28)] p-6 flex flex-col justify-between min-h-[390px] text-[#F8F0E2] select-none">
+            {/* Scattered Starfield */}
+            <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+              {STARS.map(([sx, sy, sr], idx) => (
+                <motion.circle
+                  key={idx}
+                  cx={sx}
+                  cy={sy}
+                  r={sr * 0.35}
+                  fill="#FBF5EA"
+                  animate={{ opacity: [0.35, 1, 0.35] }}
+                  transition={{ duration: 3 + (idx % 4), repeat: Infinity, delay: (idx % 5) * 0.4 }}
+                />
+              ))}
+            </svg>
+
+            {/* Draggable Semicircle Moon Arc */}
+            <div className="relative z-10 flex-1 flex items-center justify-center">
+              <svg
+                ref={arcSvgRef}
+                viewBox="0 0 280 200"
+                className="w-full max-w-[290px] h-auto touch-none"
+                onPointerDown={(e) => {
+                  setDraggingMoon(true);
+                  updateFromPointer(e.clientX, e.clientY);
+                }}
+              >
+                <defs>
+                  <linearGradient id="sleep-arc-grad" x1="0" y1="1" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#8D7EE6" />
+                    <stop offset="60%" stopColor="#C7A8D9" />
+                    <stop offset="100%" stopColor="#F5D7B2" />
+                  </linearGradient>
+                  <radialGradient id="moon-orb-grad" cx="38%" cy="35%" r="65%">
+                    <stop offset="0%" stopColor="#FFFFFF" />
+                    <stop offset="100%" stopColor="#DCE2FA" />
+                  </radialGradient>
+                </defs>
+
+                {/* Dim track */}
+                <path d={trackPath} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="8" strokeLinecap="round" />
+                {/* Active gradient arc */}
+                <path d={activePath} fill="none" stroke="url(#sleep-arc-grad)" strokeWidth="8" strokeLinecap="round" />
+
+                {/* Center Sleep Duration Readout */}
+                <text
+                  x={cx}
+                  y={cy - 18}
+                  textAnchor="middle"
+                  fill="#FFFFFF"
+                  className="font-editorial font-bold"
+                  fontSize="44"
+                >
+                  {sleepH}
+                  <tspan fontSize="24" fontWeight="600">h </tspan>
+                  {String(sleepM).padStart(2, '0')}
+                  <tspan fontSize="24" fontWeight="600">m</tspan>
+                </text>
+                <text x={cx} y={cy + 8} textAnchor="middle" fill="rgba(248,240,226,0.72)" fontSize="13">
+                  Drag the moon
+                </text>
+
+                {/* Outer soft moon glow halo */}
+                <circle cx={moonX} cy={moonY} r={26} fill="rgba(220,226,250,0.18)" />
+                {/* Draggable Moon Orb */}
+                <g className="cursor-grab active:cursor-grabbing">
+                  <circle cx={moonX} cy={moonY} r={16} fill="url(#moon-orb-grad)" />
+                  {/* Subtle crater details */}
+                  <circle cx={moonX - 5} cy={moonY - 4} r={3} fill="#C6CEE8" opacity="0.65" />
+                  <circle cx={moonX + 4} cy={moonY + 3} r={2.2} fill="#C6CEE8" opacity="0.55" />
+                </g>
+              </svg>
+            </div>
+
+            {/* Quality stars + Save sleep button */}
+            <div className="relative z-10 space-y-2.5">
+              <div className="flex items-center justify-between text-xs text-[#F8F0E2]/80">
+                <span>Quality</span>
+                <div className="flex gap-1">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button key={n} type="button" onClick={() => setSleepQuality(n)}>
+                      <Star className={cn('w-4 h-4', n <= sleepQuality ? 'text-[#E8B84C] fill-[#E8B84C]' : 'text-white/25')} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button
+                onClick={() =>
+                  saveSleepLog(bedTime, addMinutesToTime(bedTime, sleepMinutes), sleepMinutes, sleepQuality)
+                }
+                className="w-full py-2.5 rounded-2xl bg-white/14 hover:bg-white/22 border border-white/15 text-xs font-medium text-white backdrop-blur transition-colors"
+              >
+                Save Sleep Log (+10 XP)
+              </button>
+            </div>
+          </div>
+
+          <div className="px-1">
+            <h3 className="font-editorial text-[22px] font-bold text-[#292A24] leading-tight">
+              Notice how you slept
+            </h3>
+            <p className="text-xs text-[#5E594D] mt-1 leading-relaxed">
+              Drag the moon to last night's hours. After a week you'll see the pattern.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          OPTIONAL & PRIVATE CYCLE CARE (Integrated inside Wellness)
+      ====================================================================== */}
+      {state.cycleSettings.enabled ? (
+        <CycleCareCard variant="wellness" />
+      ) : (
+        <div className="editorial-panel p-5 flex flex-wrap items-center justify-between gap-4 border border-dashed border-[#DEC9CC]">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F7E7EA] text-[#9C4A58]">
+              <CalendarHeart className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="font-editorial text-lg font-semibold text-[#292A24] leading-tight">Cycle Care (Optional & Private)</p>
+              <p className="text-xs text-[#6B5B58] mt-0.5">
+                Track cycle days, estimated phases, and upcoming periods privately. Disabled by default.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              updateCycleSettings({ enabled: true });
+              notify('Cycle Care enabled', 'You can manage or disable this anytime in Settings.');
+            }}
+            className="rounded-full bg-[#9C4A58] px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-[#843D49]"
+          >
+            Enable Cycle Care
+          </button>
+        </div>
+      )}
+
+      {/* =====================================================================
+          HISTORY & TRENDS ROW (Real Supabase Records)
+      ====================================================================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
+        <div className="editorial-panel p-6">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-editorial text-2xl font-semibold">Today's Hydration Log</h3>
+            <select
+              value={glassSizeMl}
+              onChange={(e) => setGlassSizeMl(Number(e.target.value))}
+              className="text-xs px-3 py-1 rounded-full editorial-input"
+            >
+              <option value={200}>200 ml / glass</option>
+              <option value={250}>250 ml / glass</option>
+              <option value={350}>350 ml / glass</option>
+            </select>
+          </div>
+          {todayWaterLogs.length === 0 ? (
+            <p className="text-xs text-[#7E786B] py-6">Pour your first glass above to begin tracking today.</p>
+          ) : (
+            <div className="divide-y divide-[#292A24]/8 max-h-44 overflow-y-auto">
+              {todayWaterLogs.map((w) => (
+                <div key={w.id} className="py-2 flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-2 text-[#292A24]">
+                    <span className="w-2 h-2 rounded-full bg-[#4A86BC]" />
+                    +{w.amountMl} ml
+                  </span>
+                  <button onClick={() => deleteWaterLog(w.id)} className="text-[#7E786B] hover:text-[#D94B37]">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="editorial-panel p-6">
+          <h3 className="font-editorial text-2xl font-semibold mb-3">Weekly Sleep Pattern</h3>
+          {sleepChartData.length === 0 ? (
+            <p className="text-xs text-[#7E786B] py-6">Drag the moon and save your sleep to reveal your weekly trend.</p>
+          ) : (
+            <div className="h-36 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={sleepChartData}>
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#7E786B' }} />
+                  <YAxis hide domain={[0, 12]} />
+                  <Tooltip contentStyle={{ background: '#FBF5EA', border: '1px solid rgba(41,42,36,0.14)', borderRadius: 12, fontSize: 12 }} />
+                  <Bar dataKey="hours" fill="#4A3F61" radius={[8, 8, 0, 0]} maxBarSize={36} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
