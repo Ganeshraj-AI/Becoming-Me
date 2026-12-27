@@ -67,7 +67,7 @@ export const LibraryPage: React.FC = () => {
       <PageHeroBanner
         eyebrow="Personal Reading Shelf"
         title="Library"
-        scriptLine="Get lost in a sunlit chapter."
+        scriptLine="Ideas worth keeping close."
         imageSrc="/images/hero-lemons.jpg"
         accentColor="#668B9D"
         actions={

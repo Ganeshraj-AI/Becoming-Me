@@ -951,7 +951,7 @@ export const HomePage: React.FC = () => {
                 </h2>
                 <span className="hidden sm:inline-block w-16 h-[1px] bg-[#292A24]/25" />
               </div>
-              <p className="font-cormorant italic text-[19px] text-[#5E594D] mt-1 inline-flex items-center gap-1.5">
+              <p className="font-script text-[19px] text-[#5E594D] mt-1 inline-flex items-center gap-1.5">
                 Small steps, big changes.
                 <Sprout className="w-4 h-4 text-[#54745A]" />
               </p>
@@ -1037,7 +1037,7 @@ export const HomePage: React.FC = () => {
                         <p className="font-editorial text-[24px] font-bold text-[#292A24] leading-none tabular-nums">
                           {weekChecks} <span className="text-[16px] font-normal text-[#5E594D]">/ 7 days</span>
                         </p>
-                        <p className="font-cormorant italic text-[16px] text-[#5E594D] pt-0.5">
+                        <p className="font-script text-[17px] text-[#5E594D] pt-0.5">
                           {xpPopId === habit.id
                             ? '+15 XP earned!'
                             : doneToday
@@ -1112,18 +1112,8 @@ export const HomePage: React.FC = () => {
 
             <div className="flex items-center gap-4 flex-wrap">
               <div className="flex items-center gap-2">
-                {xpPopId ? (
-                  <motion.img
-                    initial={{ scale: 0.6, rotate: -8 }}
-                    animate={{ scale: 1, rotate: 0 }}
-                    src="/images/teddy/teddy-jump.png"
-                    alt="Celebrating Teddy"
-                    className="w-10 h-10 object-contain"
-                  />
-                ) : (
-                  <Flower2 className="w-5 h-5 text-[#E8B84C]" />
-                )}
-                <span className="font-cormorant italic text-[20px] text-[#292A24]">
+                <Flower2 className="w-5 h-5 text-[#E8B84C]" />
+                <span className="font-script text-[20px] text-[#292A24]">
                   {xpPopId ? 'Great job! +15 XP' : 'Every small step counts.'}
                 </span>
               </div>
@@ -1214,18 +1204,6 @@ export const HomePage: React.FC = () => {
                   </span>
                   <span className="font-semibold text-[#292A24] tabular-nums">
                     {stats.readingProgressPct}%
-                  </span>
-                </button>
-                <button
-                  onClick={() => setActiveRoute('goals')}
-                  className="w-full flex items-center justify-between gap-2 hover:text-[#C94F32] transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2 text-[#5E594D]">
-                    <span className="w-2 h-2 rounded-full bg-[#668B9D]" />
-                    Goals
-                  </span>
-                  <span className="font-semibold text-[#292A24] tabular-nums">
-                    {stats.goalsCompleted} / {stats.goalsTotal}
                   </span>
                 </button>
               </div>
@@ -1461,7 +1439,7 @@ export const HomePage: React.FC = () => {
             <span className="h-8 w-[1px] bg-[#292A24]/14" />
 
             <button
-              onClick={() => setActiveRoute('goals')}
+              onClick={() => setActiveRoute('activity-xp')}
               className="flex items-center gap-2.5 group"
             >
               <span className="w-8 h-8 rounded-full bg-[#E9D39D]/70 flex items-center justify-center text-[#C28D28] group-hover:scale-105 transition-transform">

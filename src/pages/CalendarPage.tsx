@@ -44,6 +44,7 @@ import {
 } from '../utils/calendarLayers';
 import { SyncImportModal } from '../components/calendar/SyncImportModal';
 import { BirthdaysTab } from '../components/calendar/BirthdaysTab';
+import { UpcomingAgenda } from '../components/calendar/UpcomingAgenda';
 
 export const CalendarPage: React.FC = () => {
   const { state, addEvent, updateEvent, deleteEvent, notify } = useApp();
@@ -60,6 +61,8 @@ export const CalendarPage: React.FC = () => {
   const [birthdays, setBirthdays] = useState<BirthdayEntry[]>(() => loadBirthdays());
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [previewEvent, setPreviewEvent] = useState<CalendarEvent | null>(null);
+  const [previewBirthday, setPreviewBirthday] = useState<BirthdayEntry | null>(null);
+  const [previewTaskTitle, setPreviewTaskTitle] = useState<{ title: string; date: string; description?: string; priority: string } | null>(null);
 
   // Edit / Create modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -212,22 +215,6 @@ export const CalendarPage: React.FC = () => {
     () => birthdays.filter((b) => birthdayOccursOnDate(b, cursorDate)),
     [birthdays, cursorDate]
   );
-
-  const upcomingEvents = useMemo(() => {
-    const today = getTodayISO();
-    return visibleEvents
-      .filter((e) => e.date >= today)
-      .sort((a, b) => `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`))
-      .slice(0, 6);
-  }, [visibleEvents]);
-
-  const upcomingBirthdays = useMemo(() => {
-    const today = new Date();
-    return birthdays
-      .map((entry) => ({ entry, info: getBirthdayInfo(entry, today) }))
-      .sort((a, b) => a.info.daysUntil - b.info.daysUntil)
-      .slice(0, 4);
-  }, [birthdays]);
 
   const openCreateModal = (defaultDate?: string, defaultStart?: string) => {
     setEditing(null);
@@ -748,58 +735,23 @@ export const CalendarPage: React.FC = () => {
           )}
         </div>
 
-        {/* Upcoming Sidebar */}
-        <aside className="xl:col-span-3 editorial-panel p-5 h-fit space-y-4">
-          <h3 className="font-editorial text-2xl font-semibold">Upcoming</h3>
-          {upcomingBirthdays.length > 0 && (
-            <div className="space-y-2 pb-3 border-b border-[#292A24]/10">
-              <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8E651C]">
-                Birthdays
-              </p>
-              {upcomingBirthdays.map(({ entry, info }) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  onClick={() => setViewMode('birthdays')}
-                  className="w-full text-left flex items-center gap-2.5 p-2 rounded-xl bg-[#F7EEDB]/55 hover:bg-[#F7EEDB] transition-colors"
-                >
-                  <Cake className="w-4 h-4 text-[#C89332] shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-[#292A24] truncate">{info.summaryText}</p>
-                    <p className="text-[10.5px] text-[#7E786B]">{info.dateLabel}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="space-y-3">
-            {upcomingEvents.map((ev) => {
-              const p = parseISO(ev.date);
-              return (
-                <button
-                  key={ev.id}
-                  onClick={() => setPreviewEvent(ev)}
-                  onDoubleClick={() => openEditModal(ev)}
-                  className="w-full text-left flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#EAD7BC]/40 transition-colors"
-                >
-                  <div
-                    className="w-10 h-10 rounded-xl flex flex-col items-center justify-center text-white shrink-0"
-                    style={{ backgroundColor: ev.color }}
-                  >
-                    <span className="text-[9px] uppercase leading-none opacity-85">{format(p, 'MMM')}</span>
-                    <span className="font-editorial text-base font-bold leading-none">{format(p, 'd')}</span>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium truncate">{ev.title}</p>
-                    <p className="text-[11px] text-[#7E786B] tabular-nums">
-                      {ev.allDay ? 'All day' : `${formatTime12h(ev.startTime)} – ${formatTime12h(ev.endTime)}`}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
+        {/* Unified 14-Day Upcoming Agenda */}
+        <UpcomingAgenda
+          events={visibleEvents}
+          tasks={state.tasks}
+          birthdays={activeLayers.social ? birthdays : []}
+          onSelectEvent={(ev) => setPreviewEvent(ev)}
+          onDoubleClickEvent={(ev) => openEditModal(ev)}
+          onSelectTask={(t) =>
+            setPreviewTaskTitle({
+              title: t.title,
+              date: t.dueDate,
+              description: t.description,
+              priority: t.priority,
+            })
+          }
+          onSelectBirthday={(b) => setPreviewBirthday(b)}
+        />
       </div>
 
       {/* Single-Tap Event Preview Modal */}
@@ -1101,6 +1053,74 @@ export const CalendarPage: React.FC = () => {
         onImportEvents={handleImportIcsEvents}
         onRemoveImport={handleRemoveImport}
       />
+
+      {/* Upcoming Birthday Preview */}
+      {previewBirthday && (
+        <Modal
+          open={Boolean(previewBirthday)}
+          onClose={() => setPreviewBirthday(null)}
+          title={previewBirthday.name}
+          subtitle={getBirthdayInfo(previewBirthday).dateLabel}
+        >
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 rounded-2xl bg-[#F7EEDB]/60 border border-[#C89332]/25 p-4 text-sm text-[#8E651C]">
+              <Cake className="w-4 h-4 text-[#C89332] shrink-0" />
+              <span>{getBirthdayInfo(previewBirthday).summaryText}</span>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPreviewBirthday(null)}
+                className="rounded-full px-4 py-1.5 text-xs font-medium border border-[#292A24]/16 text-[#5E594D]"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewBirthday(null);
+                  setViewMode('birthdays');
+                }}
+                className="rounded-full px-4 py-1.5 text-xs font-medium bg-[#C89332] text-white hover:bg-[#B28129]"
+              >
+                Open Birthdays
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Upcoming Task Preview */}
+      {previewTaskTitle && (
+        <Modal
+          open={Boolean(previewTaskTitle)}
+          onClose={() => setPreviewTaskTitle(null)}
+          title={previewTaskTitle.title}
+          subtitle={`Due ${format(parseISO(previewTaskTitle.date), 'EEEE, MMM d')}`}
+        >
+          <div className="space-y-4">
+            <span className="inline-flex rounded-full bg-[#E7EEF2] px-3 py-1 text-xs font-medium text-[#4B6677] capitalize">
+              {previewTaskTitle.priority} priority task
+            </span>
+            {previewTaskTitle.description ? (
+              <p className="text-sm leading-relaxed text-[#292A24] rounded-2xl bg-[#FBF5EA]/70 border border-[#292A24]/10 p-4">
+                {previewTaskTitle.description}
+              </p>
+            ) : (
+              <p className="text-xs italic text-[#7E786B]">No notes attached to this task.</p>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPreviewTaskTitle(null)}
+                className="rounded-full px-4 py-1.5 text-xs font-medium border border-[#292A24]/16 text-[#5E594D]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

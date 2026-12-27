@@ -66,7 +66,7 @@ export const AuthPage: React.FC = () => {
         </div>
 
         <div className="relative z-10 max-w-md text-[#FBF5EA]">
-          <p className="font-cormorant italic text-2xl mb-2 opacity-95">
+          <p className="font-script text-2xl mb-2 opacity-95">
             {BRAND_CONFIG.tagline}
           </p>
           <h1 className="font-editorial text-5xl font-bold leading-[1.02]">

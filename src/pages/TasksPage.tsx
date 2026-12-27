@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Check, Star, Trash2, Calendar as CalIcon, Target, Repeat, Filter } from 'lucide-react';
+import { Plus, Search, Check, Star, Trash2, Calendar as CalIcon, Repeat, Filter } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatFriendlyDate, getTodayISO, uid } from '../utils/format';
 import { Modal } from '../components/ui/Modal';
@@ -35,7 +35,6 @@ export const TasksPage: React.FC = () => {
   const [tagsText, setTagsText] = useState('');
   const [recurrence, setRecurrence] = useState<RecurrenceType>('none');
   const [isFocus, setIsFocus] = useState(false);
-  const [goalId, setGoalId] = useState('');
   const [subtasks, setSubtasks] = useState<Subtask[]>([]);
   const [newSubtask, setNewSubtask] = useState('');
 
@@ -88,7 +87,6 @@ export const TasksPage: React.FC = () => {
     setTagsText('');
     setRecurrence('none');
     setIsFocus(false);
-    setGoalId('');
     setSubtasks([]);
     setNewSubtask('');
     setModalOpen(true);
@@ -105,7 +103,6 @@ export const TasksPage: React.FC = () => {
     setTagsText(t.tags.join(', '));
     setRecurrence(t.recurrence);
     setIsFocus(Boolean(t.isFocusPriority));
-    setGoalId(t.goalId || '');
     setSubtasks(t.subtasks || []);
     setNewSubtask('');
     setModalOpen(true);
@@ -128,7 +125,6 @@ export const TasksPage: React.FC = () => {
       tags,
       recurrence,
       isFocusPriority: isFocus,
-      goalId: goalId || undefined,
       subtasks,
       completed: editing ? editing.completed : false,
     };
@@ -168,7 +164,7 @@ export const TasksPage: React.FC = () => {
       <PageHeroBanner
         eyebrow="Clarity & Intention"
         title="Tasks"
-        scriptLine="One meaningful step at a time."
+        scriptLine="Clear the noise, keep what matters."
         imageSrc="/images/focus-bust.jpg"
         accentColor="#C94F32"
         actions={
@@ -249,11 +245,6 @@ export const TasksPage: React.FC = () => {
       <div className="space-y-3">
         {filteredTasks.length === 0 ? (
           <div className="editorial-panel py-12 text-center flex flex-col items-center">
-            <img
-              src="/images/teddy/teddy-sleep.png"
-              alt="Teddy assistant waiting gently"
-              className="w-28 h-24 object-contain mb-2"
-            />
             <p className="font-editorial text-2xl text-[#5E594D]">Everything looks quiet here.</p>
             <p className="text-xs text-[#7E786B] mt-1 mb-4">Add a task when you are ready, without pressure.</p>
             <button onClick={openCreate} className="text-xs font-medium text-[#C94F32] hover:underline">
@@ -262,7 +253,6 @@ export const TasksPage: React.FC = () => {
           </div>
         ) : (
           filteredTasks.map((task) => {
-            const linkedGoal = state.goals.find((g) => g.id === task.goalId);
             const isOverdue = !task.completed && task.dueDate < todayISO;
             return (
               <div
@@ -315,11 +305,6 @@ export const TasksPage: React.FC = () => {
                         <CalIcon className="w-3 h-3" />
                         {formatFriendlyDate(task.dueDate)}
                       </span>
-                      {linkedGoal && (
-                        <span className="inline-flex items-center gap-1 text-[#668B9D]">
-                          <Target className="w-3 h-3" /> {linkedGoal.title}
-                        </span>
-                      )}
                       {task.tags.map((tg) => (
                         <span key={tg} className="text-[#7E786B]">#{tg}</span>
                       ))}
@@ -408,25 +393,14 @@ export const TasksPage: React.FC = () => {
               <input type="text" value={listName} onChange={(e) => setListName(e.target.value)} className="w-full px-3 py-2 text-sm editorial-input" />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#5E594D] mb-1">Recurrence</label>
-              <select value={recurrence} onChange={(e) => setRecurrence(e.target.value as RecurrenceType)} className="w-full px-3 py-2 text-sm editorial-input">
-                <option value="none">One-time</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#5E594D] mb-1">Link to Goal</label>
-              <select value={goalId} onChange={(e) => setGoalId(e.target.value)} className="w-full px-3 py-2 text-sm editorial-input">
-                <option value="">None</option>
-                {state.goals.map((g) => (
-                  <option key={g.id} value={g.id}>{g.title}</option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label className="block text-xs font-medium text-[#5E594D] mb-1">Recurrence</label>
+            <select value={recurrence} onChange={(e) => setRecurrence(e.target.value as RecurrenceType)} className="w-full px-3 py-2 text-sm editorial-input">
+              <option value="none">One-time</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
           </div>
           <div>
             <label className="block text-xs font-medium text-[#5E594D] mb-1">Tags (comma separated)</label>

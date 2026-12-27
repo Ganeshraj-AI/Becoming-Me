@@ -5,7 +5,6 @@ import {
   Calendar,
   CheckCircle2,
   Sprout,
-  Target,
   Wallet,
   BookOpen,
   Library,
@@ -32,7 +31,6 @@ export interface NavItemDef {
 export const NAV_ITEMS: NavItemDef[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'calendar', label: 'Calendar', icon: Calendar },
-  { id: 'goals', label: 'Goals', icon: Target },
   { id: 'tasks', label: 'Tasks', icon: CheckCircle2 },
   { id: 'habits', label: 'Habits', icon: Sprout },
   { id: 'wellness', label: 'Wellness', icon: Droplets },

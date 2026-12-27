@@ -125,7 +125,7 @@ export const HabitsPage: React.FC = () => {
       <PageHeroBanner
         eyebrow="Consistency Without Pressure"
         title="Habits"
-        scriptLine="Small steps, big changes."
+        scriptLine="Who you’re becoming, one ordinary day at a time."
         imageSrc="/images/hero-lemons.jpg"
         accentColor="#54745A"
         actions={
@@ -258,7 +258,7 @@ export const HabitsPage: React.FC = () => {
                       <p className="font-editorial text-[26px] font-bold text-[#292A24] leading-none tabular-nums">
                         {weekChecks} <span className="text-[16px] font-normal text-[#5E594D]">/ 7 days</span>
                       </p>
-                      <p className="font-cormorant italic text-[17px] text-[#5E594D] pt-0.5 truncate">
+                      <p className="font-script text-[18px] text-[#5E594D] pt-0.5 truncate">
                         {habit.description || (doneToday ? 'Great going!' : 'Every step counts.')}
                       </p>
                       <svg width="58" height="6" viewBox="0 0 58 6" style={{ color: theme.lineColor }} className="opacity-70">
@@ -324,7 +324,7 @@ export const HabitsPage: React.FC = () => {
           <span className="hidden lg:block h-8 w-[1px] bg-[#292A24]/14" />
 
           <div className="flex items-center gap-4 flex-wrap">
-            <span className="inline-flex items-center gap-2 font-cormorant italic text-[20px] text-[#292A24]">
+            <span className="inline-flex items-center gap-2 font-script text-[20px] text-[#292A24]">
               <Flower2 className="w-5 h-5 text-[#E8B84C]" />
               Every small step counts.
             </span>

@@ -5,7 +5,6 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { MobileNav } from './components/layout/MobileNav';
 import { ToastContainer } from './components/ui/Toast';
-import { BearAssistant } from './components/mascot/BearAssistant';
 import { AuthPage } from './pages/AuthPage';
 import { HomePage } from './pages/HomePage';
 import { CalendarPage } from './pages/CalendarPage';
@@ -18,7 +17,6 @@ import { JournalPage } from './pages/JournalPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { VisionBoardPage } from './pages/VisionBoardPage';
 import { NotesPage } from './pages/NotesPage';
-import { GoalsPage } from './pages/GoalsPage';
 import { WeeklyReviewPage } from './pages/WeeklyReviewPage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -51,8 +49,6 @@ const AppShell: React.FC = () => {
         return <VisionBoardPage />;
       case 'notes':
         return <NotesPage />;
-      case 'goals':
-        return <GoalsPage />;
       case 'weekly-review':
         return <WeeklyReviewPage />;
       case 'settings':
@@ -131,7 +127,6 @@ const AppShell: React.FC = () => {
         </AnimatePresence>
       </div>
       <ToastContainer />
-      <BearAssistant />
     </div>
   );
 };

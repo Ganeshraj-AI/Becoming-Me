@@ -1,13 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { Plus, RotateCcw, Star, Trash2, Check } from 'lucide-react';
+import { Plus, RotateCcw, Star, Trash2, Check, Minus, CalendarHeart, Droplets, Moon, Wind } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getTodayISO } from '../utils/format';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
 import { CycleCareCard } from '../components/wellness/CycleCareCard';
-import { CalendarHeart } from 'lucide-react';
 
 // Deterministic starfield for the night sky card
 const STARS = [
@@ -19,8 +18,16 @@ const STARS = [
   [15, 22, 0.7], [95, 14, 1.1], [6, 62, 1.2], [60, 6, 0.8], [30, 12, 0.9],
 ];
 
-const SLEEP_MIN_MINUTES = 4 * 60; // 4h 00m
-const SLEEP_MAX_MINUTES = 11 * 60; // 11h 00m
+const SLEEP_MIN_MINUTES = 0; // 0h 00m (supports < 4h short nights & naps)
+const SLEEP_MAX_MINUTES = 12 * 60; // 12h 00m
+
+function getSleepRestNote(mins: number): string {
+  if (mins === 0) return 'Drag the moon or nudge below';
+  if (mins < 4 * 60) return 'Very short rest — go gently today';
+  if (mins < 6 * 60) return 'Light rest — pace yourself';
+  if (mins <= 9 * 60) return 'Restorative window';
+  return 'Deep recovery sleep';
+}
 
 function formatSleepHM(totalMinutes: number) {
   const h = Math.floor(totalMinutes / 60);
@@ -114,14 +121,23 @@ export const WellnessPage: React.FC = () => {
   // ===========================================================================
   const todaySleep = state.sleepLogs.find((s) => s.date === today);
   const [sleepMinutes, setSleepMinutes] = useState<number>(
-    todaySleep?.durationMinutes
+    todaySleep?.durationMinutes !== undefined
       ? Math.min(SLEEP_MAX_MINUTES, Math.max(SLEEP_MIN_MINUTES, todaySleep.durationMinutes))
-      : 330 // 5h 30m default visual starting point until saved
+      : 420 // 7h 00m default starting point until saved
   );
-  const [bedTime] = useState(todaySleep?.bedTime || '23:00');
+  const [bedTime, setBedTime] = useState(todaySleep?.bedTime || '23:00');
   const [sleepQuality, setSleepQuality] = useState(todaySleep?.quality || 4);
   const [draggingMoon, setDraggingMoon] = useState(false);
   const arcSvgRef = useRef<SVGSVGElement>(null);
+
+  // Keep synced when today's log loads from Supabase
+  useEffect(() => {
+    if (todaySleep) {
+      setSleepMinutes(Math.min(SLEEP_MAX_MINUTES, Math.max(SLEEP_MIN_MINUTES, todaySleep.durationMinutes)));
+      setBedTime(todaySleep.bedTime || '23:00');
+      setSleepQuality(todaySleep.quality || 4);
+    }
+  }, [todaySleep?.id, todaySleep?.durationMinutes]);
 
   // Semicircle geometry inside viewBox 0 0 280 200
   const cx = 140;
@@ -187,7 +203,7 @@ export const WellnessPage: React.FC = () => {
       <PageHeroBanner
         eyebrow="Body, Rest & Stillness"
         title="Wellness"
-        scriptLine="Hydrate, breathe softly, notice how you slept."
+        scriptLine="Rest is part of the rhythm."
         imageSrc="/images/moment-arch.jpg"
         accentColor="#668B9D"
       >
@@ -205,21 +221,31 @@ export const WellnessPage: React.FC = () => {
       {/* =====================================================================
           SIGNATURE 3-CARD INTERACTIVE WELLNESS ROW
       ====================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-7 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
         {/* -----------------------------------------------------------------
             1. WATER CARD — Pouring Pitcher & Ice Cubes
         ------------------------------------------------------------------ */}
-        <div className="space-y-3.5">
-          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#EAF4FC] to-[#DCECF9] border border-[#292A24]/8 shadow-[0_8px_28px_rgba(45,94,138,0.08)] p-6 flex flex-col justify-between min-h-[390px]">
+        <div className="flex flex-col space-y-3">
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#EAF4FC] to-[#DCECF9] border border-[#292A24]/8 shadow-[0_8px_28px_rgba(45,94,138,0.08)] p-6 flex flex-col justify-between min-h-[420px] flex-1">
             {/* Top-left serif readout */}
             <div className="flex items-start justify-between">
-              <div className="font-editorial text-[#1D4870] leading-none">
-                <span className="text-[42px] font-bold tabular-nums">{glassesDrunk}</span>
-                <span className="text-[22px] font-medium opacity-90 ml-1.5">of {waterGoalGlasses}</span>
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2E5D88]/80 mb-1">
+                  <Droplets className="w-3 h-3" /> Hydration
+                </div>
+                <div className="font-editorial text-[#1D4870] leading-none">
+                  <span className="text-[42px] font-bold tabular-nums">{glassesDrunk}</span>
+                  <span className="text-[22px] font-medium opacity-85 ml-1.5">of {waterGoalGlasses}</span>
+                </div>
               </div>
-              <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/70 text-[#2E5D88] tabular-nums">
-                {todayWaterTotal} ml
-              </span>
+              <div className="flex flex-col items-end gap-1">
+                <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/75 text-[#2E5D88] tabular-nums">
+                  {todayWaterTotal} ml
+                </span>
+                <span className="text-[10.5px] font-medium text-[#2E5D88]/75 tabular-nums">
+                  {waterPct}% of goal
+                </span>
+              </div>
             </div>
 
             {/* Illustrated Pitcher + Tapered Glass + Pour Stream + Ice Cubes */}
@@ -424,8 +450,18 @@ export const WellnessPage: React.FC = () => {
         {/* -----------------------------------------------------------------
             2. BREATHING CARD — 8-Petal Translucent Blooming Flower
         ------------------------------------------------------------------ */}
-        <div className="space-y-3.5">
-          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#DDF6EC] via-[#D8EBF4] to-[#DAD5F6] border border-[#292A24]/8 shadow-[0_8px_28px_rgba(92,130,126,0.12)] p-6 flex flex-col items-center justify-center min-h-[390px]">
+        <div className="flex flex-col space-y-3">
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#DDF6EC] via-[#D8EBF4] to-[#DAD5F6] border border-[#292A24]/8 shadow-[0_8px_28px_rgba(92,130,126,0.12)] p-6 flex flex-col items-center justify-center min-h-[420px] flex-1">
+            {/* Subtle top badge */}
+            <div className="absolute top-5 inset-x-6 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#1F3A3D]/70">
+                <Wind className="w-3 h-3" /> 4–6 Calm Breath
+              </span>
+              <span className="text-[10.5px] font-medium px-2.5 py-0.5 rounded-full bg-white/60 text-[#1F3A3D]/80 tabular-nums">
+                {totalMedMin}m total
+              </span>
+            </div>
+
             <button
               onClick={() => {
                 if (!breathingActive && elapsedSec === 0) {
@@ -521,10 +557,10 @@ export const WellnessPage: React.FC = () => {
         </div>
 
         {/* -----------------------------------------------------------------
-            3. SLEEP CARD — True Pointer-Draggable Moon on Starry Arc
+            3. SLEEP CARD — True Pointer-Draggable Moon on Starry Arc (0h–12h)
         ------------------------------------------------------------------ */}
-        <div className="space-y-3.5">
-          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#171D35] via-[#272844] to-[#4A3F61] border border-[#292A24]/10 shadow-[0_12px_32px_rgba(23,29,53,0.28)] p-6 flex flex-col justify-between min-h-[390px] text-[#F8F0E2] select-none">
+        <div className="flex flex-col space-y-3">
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#171D35] via-[#272844] to-[#4A3F61] border border-[#292A24]/10 shadow-[0_12px_32px_rgba(23,29,53,0.28)] p-6 flex flex-col justify-between min-h-[420px] flex-1 text-[#F8F0E2] select-none">
             {/* Scattered Starfield */}
             <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
               {STARS.map(([sx, sy, sr], idx) => (
@@ -540,11 +576,27 @@ export const WellnessPage: React.FC = () => {
               ))}
             </svg>
 
+            {/* Top header bar inside night card */}
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F8F0E2]/70">
+                <Moon className="w-3 h-3" /> Sleep Cycle
+              </span>
+              <label className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-2.5 py-0.5 text-[10.5px] text-[#F8F0E2]/90">
+                <span className="opacity-70">Bed</span>
+                <input
+                  type="time"
+                  value={bedTime}
+                  onChange={(e) => setBedTime(e.target.value)}
+                  className="bg-transparent text-[#F8F0E2] text-[10.5px] focus:outline-none [color-scheme:dark]"
+                />
+              </label>
+            </div>
+
             {/* Draggable Semicircle Moon Arc */}
-            <div className="relative z-10 flex-1 flex items-center justify-center">
+            <div className="relative z-10 flex-1 flex flex-col items-center justify-center">
               <svg
                 ref={arcSvgRef}
-                viewBox="0 0 280 200"
+                viewBox="0 0 280 192"
                 className="w-full max-w-[290px] h-auto touch-none"
                 onPointerDown={(e) => {
                   setDraggingMoon(true);
@@ -566,7 +618,14 @@ export const WellnessPage: React.FC = () => {
                 {/* Dim track */}
                 <path d={trackPath} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="8" strokeLinecap="round" />
                 {/* Active gradient arc */}
-                <path d={activePath} fill="none" stroke="url(#sleep-arc-grad)" strokeWidth="8" strokeLinecap="round" />
+                {sleepMinutes > 0 && (
+                  <path d={activePath} fill="none" stroke="url(#sleep-arc-grad)" strokeWidth="8" strokeLinecap="round" />
+                )}
+
+                {/* Range labels: 0h / 6h / 12h */}
+                <text x={cx - r} y={cy + 22} textAnchor="middle" fill="rgba(248,240,226,0.5)" fontSize="10">0h</text>
+                <text x={cx} y={cy - r - 14} textAnchor="middle" fill="rgba(248,240,226,0.5)" fontSize="10">6h</text>
+                <text x={cx + r} y={cy + 22} textAnchor="middle" fill="rgba(248,240,226,0.5)" fontSize="10">12h</text>
 
                 {/* Center Sleep Duration Readout */}
                 <text
@@ -582,35 +641,60 @@ export const WellnessPage: React.FC = () => {
                   {String(sleepM).padStart(2, '0')}
                   <tspan fontSize="24" fontWeight="600">m</tspan>
                 </text>
-                <text x={cx} y={cy + 8} textAnchor="middle" fill="rgba(248,240,226,0.72)" fontSize="13">
-                  Drag the moon
+                <text x={cx} y={cy + 6} textAnchor="middle" fill="rgba(248,240,226,0.72)" fontSize="11.5">
+                  {getSleepRestNote(sleepMinutes)}
                 </text>
 
                 {/* Outer soft moon glow halo */}
-                <circle cx={moonX} cy={moonY} r={26} fill="rgba(220,226,250,0.18)" />
+                <circle cx={moonX} cy={moonY} r={25} fill="rgba(220,226,250,0.18)" />
                 {/* Draggable Moon Orb */}
                 <g className="cursor-grab active:cursor-grabbing">
-                  <circle cx={moonX} cy={moonY} r={16} fill="url(#moon-orb-grad)" />
-                  {/* Subtle crater details */}
-                  <circle cx={moonX - 5} cy={moonY - 4} r={3} fill="#C6CEE8" opacity="0.65" />
-                  <circle cx={moonX + 4} cy={moonY + 3} r={2.2} fill="#C6CEE8" opacity="0.55" />
+                  <circle cx={moonX} cy={moonY} r={15} fill="url(#moon-orb-grad)" />
+                  <circle cx={moonX - 4.5} cy={moonY - 3.5} r={2.8} fill="#C6CEE8" opacity="0.65" />
+                  <circle cx={moonX + 3.5} cy={moonY + 2.5} r={2.1} fill="#C6CEE8" opacity="0.55" />
                 </g>
               </svg>
+
+              {/* Precision -15m / +15m nudge controls */}
+              <div className="flex items-center gap-2 -mt-2">
+                <button
+                  type="button"
+                  onClick={() => setSleepMinutes((m) => Math.max(SLEEP_MIN_MINUTES, m - 15))}
+                  disabled={sleepMinutes <= SLEEP_MIN_MINUTES}
+                  aria-label="Decrease sleep by 15 minutes"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] text-[#F8F0E2] disabled:opacity-35 transition"
+                >
+                  <Minus className="w-3 h-3" /> 15m
+                </button>
+                <span className="text-[10.5px] text-[#F8F0E2]/60 tabular-nums">
+                  Wake {addMinutesToTime(bedTime, sleepMinutes)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSleepMinutes((m) => Math.min(SLEEP_MAX_MINUTES, m + 15))}
+                  disabled={sleepMinutes >= SLEEP_MAX_MINUTES}
+                  aria-label="Increase sleep by 15 minutes"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] text-[#F8F0E2] disabled:opacity-35 transition"
+                >
+                  <Plus className="w-3 h-3" /> 15m
+                </button>
+              </div>
             </div>
 
             {/* Quality stars + Save sleep button */}
-            <div className="relative z-10 space-y-2.5">
+            <div className="relative z-10 space-y-2.5 pt-2">
               <div className="flex items-center justify-between text-xs text-[#F8F0E2]/80">
                 <span>Quality</span>
                 <div className="flex gap-1">
                   {[1, 2, 3, 4, 5].map((n) => (
                     <button key={n} type="button" onClick={() => setSleepQuality(n)}>
-                      <Star className={cn('w-4 h-4', n <= sleepQuality ? 'text-[#E8B84C] fill-[#E8B84C]' : 'text-white/25')} />
+                      <Star className={cn('w-4 h-4 transition-transform hover:scale-110', n <= sleepQuality ? 'text-[#E8B84C] fill-[#E8B84C]' : 'text-white/25')} />
                     </button>
                   ))}
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() =>
                   saveSleepLog(bedTime, addMinutesToTime(bedTime, sleepMinutes), sleepMinutes, sleepQuality)
                 }
@@ -626,7 +710,7 @@ export const WellnessPage: React.FC = () => {
               Notice how you slept
             </h3>
             <p className="text-xs text-[#5E594D] mt-1 leading-relaxed">
-              Drag the moon to last night's hours. After a week you'll see the pattern.
+              Full 0h–12h range — supports short nights, naps, and deep rest alike.
             </p>
           </div>
         </div>
@@ -681,28 +765,41 @@ export const WellnessPage: React.FC = () => {
             </select>
           </div>
           {todayWaterLogs.length === 0 ? (
-            <p className="text-xs text-[#7E786B] py-6">Pour your first glass above to begin tracking today.</p>
+            <p className="font-script text-[21px] text-[#7E786B] py-6">Pour your first glass above to begin tracking today.</p>
           ) : (
-            <div className="divide-y divide-[#292A24]/8 max-h-44 overflow-y-auto">
-              {todayWaterLogs.map((w) => (
-                <div key={w.id} className="py-2 flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-2 text-[#292A24]">
-                    <span className="w-2 h-2 rounded-full bg-[#4A86BC]" />
-                    +{w.amountMl} ml
-                  </span>
-                  <button onClick={() => deleteWaterLog(w.id)} className="text-[#7E786B] hover:text-[#D94B37]">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+            <div className="space-y-3">
+              <div className="h-2 rounded-full bg-[#DCECF9] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#4A86BC] transition-all duration-500"
+                  style={{ width: `${waterPct}%` }}
+                />
+              </div>
+              <div className="divide-y divide-[#292A24]/8 max-h-40 overflow-y-auto">
+                {todayWaterLogs.map((w) => (
+                  <div key={w.id} className="py-2 flex items-center justify-between text-xs">
+                    <span className="inline-flex items-center gap-2 text-[#292A24]">
+                      <span className="w-2 h-2 rounded-full bg-[#4A86BC]" />
+                      +{w.amountMl} ml
+                    </span>
+                    <button onClick={() => deleteWaterLog(w.id)} className="text-[#7E786B] hover:text-[#D94B37]">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
         <div className="editorial-panel p-6">
-          <h3 className="font-editorial text-2xl font-semibold mb-3">Weekly Sleep Pattern</h3>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-editorial text-2xl font-semibold">Weekly Sleep Pattern</h3>
+            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#F1EDF7] text-[#4A3F61] tabular-nums">
+              {avgSleepHours}h avg
+            </span>
+          </div>
           {sleepChartData.length === 0 ? (
-            <p className="text-xs text-[#7E786B] py-6">Drag the moon and save your sleep to reveal your weekly trend.</p>
+            <p className="font-script text-[21px] text-[#7E786B] py-6">Drag the moon and save your sleep to reveal your weekly trend.</p>
           ) : (
             <div className="h-36 w-full">
               <ResponsiveContainer width="100%" height="100%">

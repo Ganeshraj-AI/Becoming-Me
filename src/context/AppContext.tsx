@@ -6,7 +6,6 @@ import type {
   Budget,
   CalendarEvent,
   CycleSettings,
-  Goal,
   Habit,
   JournalEntry,
   MeditationLog,
@@ -46,8 +45,6 @@ export interface LiveStats {
   habitWeeklyCompletionPct: number;
   readingProgressPct: number;
   pagesReadTotal: number;
-  goalsTotal: number;
-  goalsCompleted: number;
   weeklyGoalPct: number;
   streakDays: number;
   level: number;
@@ -100,6 +97,7 @@ interface AppContextValue {
   updateTransaction: (id: string, patch: Partial<Transaction>) => void;
   deleteTransaction: (id: string) => void;
   upsertBudget: (category: string, limit: number) => void;
+  deleteBudget: (id: string) => void;
   addSavingsGoal: (sg: Omit<SavingsGoal, 'id'>) => void;
   updateSavingsGoal: (id: string, patch: Partial<SavingsGoal>) => void;
   deleteSavingsGoal: (id: string) => void;
@@ -127,12 +125,6 @@ interface AppContextValue {
   addNote: (note: Omit<Note, 'id' | 'createdAt' | 'updatedAt'>) => Note;
   updateNote: (id: string, patch: Partial<Note>) => void;
   deleteNote: (id: string) => void;
-
-  // Goals
-  addGoal: (goal: Omit<Goal, 'id' | 'createdAt'>) => Goal;
-  updateGoal: (id: string, patch: Partial<Goal>) => void;
-  deleteGoal: (id: string) => void;
-  toggleGoalMilestone: (goalId: string, milestoneId: string) => void;
 
   // Weekly Reviews
   saveWeeklyReview: (review: Omit<WeeklyReview, 'id' | 'savedAt'>) => void;
@@ -307,16 +299,12 @@ export const AppProvider: React.FC<{
         : 0;
     const pagesReadTotal = state.books.reduce((s, b) => s + b.currentPage, 0);
 
-    const goalsTotal = state.goals.length;
-    const goalsCompleted = state.goals.filter((g) => g.completed).length;
-
-    const hasAnyData = totalTasks + habitsCount + activeBooks.length + goalsTotal > 0;
+    const hasAnyData = totalTasks + habitsCount + activeBooks.length > 0;
     const taskRatio = weeklyTasksTotal > 0 ? (weeklyTasksCompleted / weeklyTasksTotal) * 100 : 0;
-    const goalRatio = goalsTotal > 0 ? (goalsCompleted / goalsTotal) * 100 : 0;
     const weeklyGoalPct = hasAnyData
       ? Math.min(
           100,
-          Math.round(taskRatio * 0.35 + habitWeeklyCompletionPct * 0.3 + readingProgressPct * 0.15 + goalRatio * 0.2)
+          Math.round(taskRatio * 0.4 + habitWeeklyCompletionPct * 0.4 + readingProgressPct * 0.2)
         )
       : 0;
 
@@ -329,7 +317,6 @@ export const AppProvider: React.FC<{
     const derivedXp =
       completedTasks * XP_RULES.task +
       weekHabitChecks * XP_RULES.habit +
-      goalsCompleted * XP_RULES.goal +
       state.journalEntries.length * XP_RULES.journal +
       state.weeklyReviews.length * XP_RULES.review +
       state.waterLogs.length * 5 +
@@ -351,8 +338,6 @@ export const AppProvider: React.FC<{
       habitWeeklyCompletionPct,
       readingProgressPct,
       pagesReadTotal,
-      goalsTotal,
-      goalsCompleted,
       weeklyGoalPct,
       streakDays,
       level,
@@ -672,6 +657,18 @@ export const AppProvider: React.FC<{
         (u) => db.upsertBudget(u, category, limit),
         'budget',
         () => notify('Budget saved', `${category} limit updated.`)
+      );
+    },
+    [notify, runDb]
+  );
+
+  const deleteBudget = useCallback(
+    (id: string) => {
+      setState((prev) => ({ ...prev, budgets: prev.budgets.filter((b) => b.id !== id) }));
+      runDb(
+        (u) => db.deleteBudget(u, id),
+        'budget',
+        () => notify('Budget removed', undefined, 'info')
       );
     },
     [notify, runDb]
@@ -1017,80 +1014,6 @@ export const AppProvider: React.FC<{
     [notify, runDb]
   );
 
-  // --- Goals ---
-  const addGoal = useCallback(
-    (goal: Omit<Goal, 'id' | 'createdAt'>): Goal => {
-      const created: Goal = { ...goal, id: uid(), createdAt: getTodayISO() };
-      setState((prev) => ({ ...prev, goals: [created, ...prev.goals] }));
-      runDb(
-        (u) => db.upsertGoal(u, created),
-        'goal',
-        () => notify('Goal saved', created.title)
-      );
-      return created;
-    },
-    [notify, runDb]
-  );
-
-  const updateGoal = useCallback(
-    (id: string, patch: Partial<Goal>) => {
-      let updated: Goal | null = null;
-      setState((prev) => ({
-        ...prev,
-        goals: prev.goals.map((g) => {
-          if (g.id !== id) return g;
-          updated = { ...g, ...patch };
-          return updated;
-        }),
-      }));
-      if (updated) {
-        const snapshot = updated;
-        runDb((u) => db.upsertGoal(u, snapshot), 'goal');
-      }
-    },
-    [runDb]
-  );
-
-  const deleteGoal = useCallback(
-    (id: string) => {
-      setState((prev) => ({ ...prev, goals: prev.goals.filter((g) => g.id !== id) }));
-      runDb(
-        (u) => db.deleteGoal(u, id),
-        'goal',
-        () => notify('Goal deleted', undefined, 'info')
-      );
-    },
-    [notify, runDb]
-  );
-
-  const toggleGoalMilestone = useCallback(
-    (goalId: string, milestoneId: string) => {
-      let updated: Goal | null = null;
-      setState((prev) => ({
-        ...prev,
-        goals: prev.goals.map((g) => {
-          if (g.id !== goalId) return g;
-          const milestones = g.milestones.map((m) =>
-            m.id === milestoneId ? { ...m, completed: !m.completed } : m
-          );
-          const allDone = milestones.length > 0 && milestones.every((m) => m.completed);
-          updated = {
-            ...g,
-            milestones,
-            completed: allDone ? true : g.completed,
-            completedAt: allDone ? getTodayISO() : g.completedAt,
-          };
-          return updated;
-        }),
-      }));
-      if (updated) {
-        const snapshot = updated;
-        runDb((u) => db.upsertGoal(u, snapshot), 'goal milestone');
-      }
-    },
-    [runDb]
-  );
-
   // --- Weekly Reviews ---
   const saveWeeklyReview = useCallback(
     (review: Omit<WeeklyReview, 'id' | 'savedAt'>) => {
@@ -1360,6 +1283,7 @@ export const AppProvider: React.FC<{
     updateTransaction,
     deleteTransaction,
     upsertBudget,
+    deleteBudget,
     addSavingsGoal,
     updateSavingsGoal,
     deleteSavingsGoal,
@@ -1379,10 +1303,6 @@ export const AppProvider: React.FC<{
     addNote,
     updateNote,
     deleteNote,
-    addGoal,
-    updateGoal,
-    deleteGoal,
-    toggleGoalMilestone,
     saveWeeklyReview,
     addWaterLog,
     deleteWaterLog,

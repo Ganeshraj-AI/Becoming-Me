@@ -165,7 +165,6 @@ export function computeAchievements(
 ): AchievementDef[] {
   const completedTasks = state.tasks.filter((t) => t.completed).length;
   const totalHabitLogs = state.habits.reduce((s, h) => s + Object.values(h.logs).filter(Boolean).length, 0);
-  const completedGoals = state.goals.filter((g) => g.completed).length;
   const booksDone = state.books.filter((b) => b.status === 'completed').length;
   const pagesRead = state.books.reduce((s, b) => s + b.currentPage, 0);
   const totalWaterMl = state.waterLogs.reduce((s, w) => s + w.amountMl, 0);
@@ -209,9 +208,7 @@ export function computeAchievements(
     { id: 'n1', title: 'Note Keeper', description: 'Create your first note', category: 'Mind', unlocked: notesCount >= 1, progress: `${notesCount}/1` },
     { id: 'wr1', title: 'Sunday Reset', description: 'Complete your first weekly review', category: 'Mind', unlocked: reviewsCount >= 1, progress: `${reviewsCount}/1` },
     { id: 'f1', title: 'Money Mindful', description: 'Log your first transaction', category: 'Mind', unlocked: txCount >= 1, progress: `${txCount}/1` },
-    // Milestones (5)
-    { id: 'g1', title: 'North Star', description: 'Create your first goal', category: 'Milestones', unlocked: state.goals.length >= 1, progress: `${state.goals.length}/1` },
-    { id: 'gc1', title: 'Goal Getter', description: 'Complete your first goal', category: 'Milestones', unlocked: completedGoals >= 1, progress: `${completedGoals}/1` },
+    // Milestones (3)
     { id: 'x100', title: 'Momentum', description: 'Earn 100 total XP', category: 'Milestones', unlocked: totalXp >= 100, progress: `${totalXp}/100` },
     { id: 'x500', title: 'Becoming', description: 'Earn 500 total XP', category: 'Milestones', unlocked: totalXp >= 500, progress: `${totalXp}/500` },
     { id: 'x1000', title: 'Luminous', description: 'Earn 1,000 total XP', category: 'Milestones', unlocked: totalXp >= 1000, progress: `${totalXp}/1000` },

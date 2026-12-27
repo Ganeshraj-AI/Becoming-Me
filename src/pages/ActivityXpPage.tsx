@@ -34,12 +34,10 @@ export const ActivityXpPage: React.FC = () => {
     const logged = state.xpEvents.reduce((s, x) => s + x.xpAmount, 0);
     const completedTasks = state.tasks.filter((t) => t.completed).length;
     const habitChecks = state.habits.reduce((s, h) => s + Object.values(h.logs).filter(Boolean).length, 0);
-    const completedGoals = state.goals.filter((g) => g.completed).length;
     const derived =
       completedTasks * XP_RULES.task +
       habitChecks * XP_RULES.habit +
       state.journalEntries.length * XP_RULES.journal +
-      completedGoals * XP_RULES.goal +
       state.weeklyReviews.length * XP_RULES.review +
       state.waterLogs.length * 5 +
       state.sleepLogs.length * XP_RULES.sleep +
@@ -168,7 +166,7 @@ export const ActivityXpPage: React.FC = () => {
           {(() => {
             const bodyPct = Math.min(100, Math.round(((state.waterLogs.length + state.sleepLogs.length + state.habits.reduce((s, h) => s + Object.values(h.logs).filter(Boolean).length, 0)) / 10) * 100));
             const mindPct = Math.min(100, Math.round(((state.journalEntries.length + state.meditationLogs.length + state.books.length) / 6) * 100));
-            const lifePct = Math.min(100, Math.round(((state.tasks.filter((t) => t.completed).length + state.goals.filter((g) => g.completed).length + state.transactions.length) / 8) * 100));
+            const lifePct = Math.min(100, Math.round(((state.tasks.filter((t) => t.completed).length + state.transactions.length) / 6) * 100));
             const avg = Math.round((bodyPct + mindPct + lifePct) / 3);
             const ring = (rad: number, pct: number, color: string) => {
               const c = 2 * Math.PI * rad;

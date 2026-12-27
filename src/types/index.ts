@@ -2,7 +2,6 @@ export type RouteId =
   | 'home'
   | 'calendar'
   | 'tasks'
-  | 'goals'
   | 'habits'
   | 'activity-xp'
   | 'wellness'
@@ -40,7 +39,6 @@ export interface Task {
   focusOrder?: number;
   subtasks: Subtask[];
   recurrence: RecurrenceType;
-  goalId?: string;
   calendarEventId?: string;
   createdAt: string;
 }
@@ -158,16 +156,24 @@ export interface Book {
 
 export interface VisionItem {
   id: string;
-  type: 'image' | 'affirmation' | 'note';
-  content: string; // URL/dataURL or text
+  type: 'image' | 'affirmation' | 'note' | 'text' | 'path' | 'arrow' | 'sticker' | 'center';
+  content: string; // URL/dataURL, text, or sticker label
   caption?: string;
   category: string;
-  x: number; // percentage or px on canvas
+  x: number;
   y: number;
   width: number;
   height: number;
   color?: string;
   rotation?: number;
+  font?: 'display' | 'script';
+  textAlign?: 'left' | 'center' | 'right';
+  arrowStyle?: 'straight' | 'curved' | 'curly';
+  strokeWidth?: number;
+  points?: { x: number; y: number }[];
+  zIndex?: number;
+  stickerId?: string;
+  tapeStyle?: 'tape' | 'clip';
 }
 
 export interface VisionBoard {
@@ -190,26 +196,6 @@ export interface Note {
   archived: boolean;
   color?: string;
   updatedAt: string;
-  createdAt: string;
-}
-
-export interface GoalMilestone {
-  id: string;
-  title: string;
-  completed: boolean;
-}
-
-export interface Goal {
-  id: string;
-  title: string;
-  description?: string;
-  horizon: 'short_term' | 'long_term';
-  category: string;
-  targetDate: string;
-  color: string;
-  milestones: GoalMilestone[];
-  completed: boolean;
-  completedAt?: string;
   createdAt: string;
 }
 
@@ -324,7 +310,6 @@ export interface AppState {
   books: Book[];
   visionBoards: VisionBoard[];
   notes: Note[];
-  goals: Goal[];
   weeklyReviews: WeeklyReview[];
   waterLogs: WaterLog[];
   sleepLogs: SleepLog[];

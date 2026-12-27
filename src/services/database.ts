@@ -5,7 +5,6 @@ import type {
   Budget,
   CalendarEvent,
   CycleSettings,
-  Goal,
   Habit,
   JournalEntry,
   MeditationLog,
@@ -49,7 +48,6 @@ export async function loadUserWorkspace(userId: string, email?: string): Promise
     readingLogsRes,
     notesRes,
     visionsRes,
-    goalsRes,
     reviewsRes,
     waterRes,
     sleepRes,
@@ -72,7 +70,6 @@ export async function loadUserWorkspace(userId: string, email?: string): Promise
     sb.from('reading_logs').select('*').eq('user_id', userId).order('session_date', { ascending: false }),
     sb.from('notes').select('*').eq('user_id', userId).order('updated_at', { ascending: false }),
     sb.from('visions').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
-    sb.from('goals').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
     sb.from('weekly_reviews').select('*').eq('user_id', userId).order('week_start', { ascending: false }),
     sb.from('water_logs').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
     sb.from('sleep_logs').select('*').eq('user_id', userId).order('log_date', { ascending: false }),
@@ -116,7 +113,6 @@ function isMissingTableError(err: { code?: string; message?: string } | null | u
     ['reading_logs', readingLogsRes.error],
     ['notes', notesRes.error],
     ['visions', visionsRes.error],
-    ['goals', goalsRes.error],
     ['weekly_reviews', reviewsRes.error],
     ...optionalTables,
   ].filter(([, err]) => Boolean(err));
@@ -183,7 +179,6 @@ function isMissingTableError(err: { code?: string; message?: string } | null | u
     focusOrder: t.focus_order ?? undefined,
     subtasks: subtasksByTask[t.id] || [],
     recurrence: t.recurrence || 'none',
-    goalId: t.goal_id || undefined,
     calendarEventId: t.calendar_event_id || undefined,
     createdAt: String(t.created_at).slice(0, 10),
   }));
@@ -316,20 +311,6 @@ function isMissingTableError(err: { code?: string; message?: string } | null | u
     createdAt: String(v.created_at).slice(0, 10),
   }));
 
-  const goals: Goal[] = (goalsRes.data || []).map((g) => ({
-    id: g.id,
-    title: g.title,
-    description: g.description || undefined,
-    horizon: g.horizon,
-    category: g.category,
-    targetDate: g.target_date || '',
-    color: g.color,
-    milestones: Array.isArray(g.milestones) ? g.milestones : [],
-    completed: Boolean(g.completed),
-    completedAt: g.completed_at ? String(g.completed_at).slice(0, 10) : undefined,
-    createdAt: String(g.created_at).slice(0, 10),
-  }));
-
   const weeklyReviews: WeeklyReview[] = (reviewsRes.data || []).map((w) => ({
     id: w.id,
     weekStart: w.week_start,
@@ -409,7 +390,6 @@ function isMissingTableError(err: { code?: string; message?: string } | null | u
     books,
     visionBoards,
     notes,
-    goals,
     weeklyReviews,
     waterLogs,
     sleepLogs,
@@ -463,7 +443,6 @@ export const db = {
       is_focus_priority: Boolean(task.isFocusPriority),
       focus_order: task.focusOrder ?? null,
       recurrence: task.recurrence,
-      goal_id: task.goalId ?? null,
       calendar_event_id: task.calendarEventId ?? null,
     });
     if (error) throw error;
@@ -497,7 +476,6 @@ export const db = {
     if (patch.isFocusPriority !== undefined) mapped.is_focus_priority = patch.isFocusPriority;
     if (patch.focusOrder !== undefined) mapped.focus_order = patch.focusOrder;
     if (patch.recurrence !== undefined) mapped.recurrence = patch.recurrence;
-    if (patch.goalId !== undefined) mapped.goal_id = patch.goalId ?? null;
     if (patch.calendarEventId !== undefined) mapped.calendar_event_id = patch.calendarEventId ?? null;
     if (Object.keys(mapped).length > 0) {
       const { error } = await sb.from('tasks').update(mapped).eq('id', taskId).eq('user_id', userId);
@@ -677,6 +655,12 @@ export const db = {
     if (error) throw error;
   },
 
+  async deleteBudget(userId: string, budgetId: string) {
+    const sb = requireClient();
+    const { error } = await sb.from('budgets').delete().eq('id', budgetId).eq('user_id', userId);
+    if (error) throw error;
+  },
+
   async insertSavingsGoal(userId: string, sg: SavingsGoal) {
     const sb = requireClient();
     const { error } = await sb.from('savings_goals').insert({
@@ -828,30 +812,6 @@ export const db = {
   async deleteVision(userId: string, id: string) {
     const sb = requireClient();
     const { error } = await sb.from('visions').delete().eq('id', id).eq('user_id', userId);
-    if (error) throw error;
-  },
-
-  async upsertGoal(userId: string, goal: Goal) {
-    const sb = requireClient();
-    const { error } = await sb.from('goals').upsert({
-      id: goal.id,
-      user_id: userId,
-      title: goal.title,
-      description: goal.description ?? null,
-      horizon: goal.horizon,
-      category: goal.category,
-      target_date: goal.targetDate || null,
-      color: goal.color,
-      milestones: goal.milestones,
-      completed: goal.completed,
-      completed_at: goal.completedAt ?? null,
-    });
-    if (error) throw error;
-  },
-
-  async deleteGoal(userId: string, id: string) {
-    const sb = requireClient();
-    const { error } = await sb.from('goals').delete().eq('id', id).eq('user_id', userId);
     if (error) throw error;
   },
 

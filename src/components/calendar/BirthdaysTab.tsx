@@ -52,9 +52,11 @@ export const BirthdaysTab: React.FC<BirthdaysTabProps> = ({
     <div className="editorial-panel p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-editorial text-2xl font-semibold text-[#292A24]">Birthdays</h3>
-          <p className="text-xs text-[#5E594D] mt-0.5">
-            Automatically repeats every year as a quiet all-day reminder.
+          <h3 className="font-editorial text-2xl font-semibold text-[#292A24]">
+            Birthdays<span className="text-[#C94F32]">.</span>
+          </h3>
+          <p className="font-script text-[19px] text-[#5E594D] leading-snug mt-0.5">
+            Never miss the people who matter most.
           </p>
         </div>
         <button
@@ -145,7 +147,7 @@ export const BirthdaysTab: React.FC<BirthdaysTabProps> = ({
       {sortedBirthdays.length === 0 ? (
         <div className="py-12 text-center rounded-2xl border border-dashed border-[#292A24]/14 bg-[#FBF5EA]/50">
           <Cake className="h-7 w-7 text-[#C89332]/70 mx-auto mb-2" />
-          <p className="font-editorial text-xl text-[#5E594D]">No birthdays saved yet.</p>
+          <p className="font-script text-[21px] text-[#5E594D]">No birthdays saved yet — enjoy the quiet.</p>
           <p className="text-xs text-[#7E786B] mt-1">
             Add people you love to see annual reminders and countdowns here.
           </p>

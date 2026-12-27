@@ -53,7 +53,6 @@ export function createEmptyState(email = '', firstName = ''): AppState {
     books: [],
     visionBoards: [],
     notes: [],
-    goals: [],
     weeklyReviews: [],
     waterLogs: [],
     sleepLogs: [],
