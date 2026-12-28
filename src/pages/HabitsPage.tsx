@@ -10,6 +10,7 @@ import type { Habit } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
 import { getHabitArtwork } from '../utils/habitArtwork';
+import { XpBurstEffect } from '../components/habits/XpBurstEffect';
 
 const HABIT_COLORS = ['#54745A', '#C94F32', '#668B9D', '#E8B84C', '#8E5A6A', '#7E72B0'];
 
@@ -50,6 +51,24 @@ export const HabitsPage: React.FC = () => {
   const { state, stats, addHabit, updateHabit, deleteHabit, toggleHabitLog, setActiveRoute, notify } = useApp();
   const [view, setView] = useState<'week' | 'month'>('week');
   const [showArchived, setShowArchived] = useState(false);
+  const [burstMap, setBurstMap] = useState<Record<string, number>>({});
+
+  const handleToggleWithXp = (habit: Habit) => {
+    const wasDone = Boolean(habit.logs[todayISO]);
+    toggleHabitLog(habit.id, todayISO);
+    if (!wasDone) {
+      const key = Date.now();
+      setBurstMap((prev) => ({ ...prev, [habit.id]: key }));
+      window.setTimeout(() => {
+        setBurstMap((prev) => {
+          if (prev[habit.id] !== key) return prev;
+          const next = { ...prev };
+          delete next[habit.id];
+          return next;
+        });
+      }, 1200);
+    }
+  };
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Habit | null>(null);
@@ -192,83 +211,86 @@ export const HabitsPage: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {visibleHabits.map((habit, idx) => {
               const doneToday = Boolean(habit.logs[todayISO]);
               const weekChecks = weekDates.filter((d) => Boolean(habit.logs[toISODate(d)])).length;
               const weekPct = Math.min(100, Math.round((weekChecks / 7) * 100));
               const streak = computeHabitStreak(habit);
               const theme = getHabitArtwork(habit.title, habit.category, idx, true);
+              const burstKey = burstMap[habit.id] ?? null;
 
               return (
                 <motion.div
                   key={habit.id}
-                  whileHover={{ y: -3 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+                  animate={burstKey ? { scale: [1, 1.022, 1] } : { scale: 1 }}
+                  whileHover={{ y: -2 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 24 }}
                   style={{ backgroundColor: theme.bg }}
-                  onClick={() => toggleHabitLog(habit.id, todayISO)}
-                  className="relative overflow-hidden rounded-[24px] border border-[#292A24]/12 p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer shadow-[0_4px_16px_rgba(72,54,34,0.05)] hover:shadow-[0_12px_28px_rgba(72,54,34,0.1)] group"
+                  onClick={() => handleToggleWithXp(habit)}
+                  className="relative overflow-hidden rounded-[20px] border border-[#292A24]/12 p-4 flex flex-col justify-between gap-3 cursor-pointer shadow-[0_4px_14px_rgba(72,54,34,0.05)] hover:shadow-[0_10px_24px_rgba(72,54,34,0.1)] group"
                 >
-                  {/* Top row: status pill + flame streak + hover edit/archive/delete */}
-                  <div className="flex items-center justify-between gap-2">
+                  <XpBurstEffect triggerKey={burstKey} xpAmount={15} />
+                  {/* Hover quick actions floating cleanly in top-right corner */}
+                  <div
+                    className="absolute top-2.5 right-2.5 z-10 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 rounded-full bg-[#FBF5EA]/95 border border-[#292A24]/12 px-1 py-0.5 shadow-sm transition-opacity"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button onClick={() => openEdit(habit)} className="p-1 rounded-full hover:bg-black/8" aria-label="Edit habit">
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+                    <button onClick={() => updateHabit(habit.id, { archived: !habit.archived })} className="p-1 rounded-full hover:bg-black/8" aria-label="Archive habit">
+                      <Archive className="w-3 h-3" />
+                    </button>
+                    <button onClick={() => deleteHabit(habit.id)} className="p-1 rounded-full hover:bg-[#D94B37]/15 text-[#D94B37]" aria-label="Delete habit">
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  {/* Top row: status pill + flame streak */}
+                  <div className="flex items-center justify-between gap-2 min-w-0">
                     <span
                       style={{ backgroundColor: theme.pillBg }}
-                      className="inline-flex items-center gap-1.5 pr-3 pl-1 py-1 rounded-full text-[11.5px] font-medium text-[#292A24]"
+                      className="inline-flex items-center gap-1.5 pr-2.5 pl-1 py-0.5 rounded-full text-[10.5px] font-medium text-[#292A24] whitespace-nowrap shrink-0"
                     >
                       <span
                         style={{ backgroundColor: doneToday ? theme.badgeBg : 'rgba(255,255,255,0.75)' }}
                         className={cn(
-                          'w-5 h-5 rounded-full flex items-center justify-center border border-[#292A24]/12 transition-colors',
+                          'w-4 h-4 rounded-full flex items-center justify-center border border-[#292A24]/12 transition-colors shrink-0',
                           doneToday ? 'text-white' : 'text-transparent'
                         )}
                       >
-                        <Check className="w-3 h-3 stroke-[2.8]" />
+                        <Check className="w-2.5 h-2.5 stroke-[2.8]" />
                       </span>
                       {doneToday ? 'Completed today' : 'Tap to complete'}
                     </span>
 
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#292A24] tabular-nums">
-                        <Flame className="w-3.5 h-3.5 text-[#C94F32] fill-[#E8B84C]/65" />
-                        {streak} {streak === 1 ? 'day' : 'days'}
-                      </span>
-                      <div
-                        className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button onClick={() => openEdit(habit)} className="p-1 rounded-full hover:bg-black/8">
-                          <Edit3 className="w-3 h-3" />
-                        </button>
-                        <button onClick={() => updateHabit(habit.id, { archived: !habit.archived })} className="p-1 rounded-full hover:bg-black/8">
-                          <Archive className="w-3 h-3" />
-                        </button>
-                        <button onClick={() => deleteHabit(habit.id)} className="p-1 rounded-full hover:bg-[#D94B37]/15 text-[#D94B37]">
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
+                    <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[#292A24] tabular-nums whitespace-nowrap shrink-0 group-hover:opacity-0 transition-opacity">
+                      <Flame className="w-3 h-3 text-[#C94F32] fill-[#E8B84C]/65 shrink-0" />
+                      {streak} {streak === 1 ? 'day' : 'days'}
+                    </span>
                   </div>
 
-                  {/* Middle row: Serif title + fraction + italic cue + Arched Illustration */}
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <h3 className="font-editorial text-[24px] font-bold leading-tight text-[#292A24] truncate">
+                  {/* Middle row: Serif title + fraction + italic cue + Compact Arched Illustration */}
+                  <div className="flex items-center justify-between gap-2.5 min-w-0">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <h3 className="font-editorial text-[20px] font-bold leading-tight text-[#292A24] truncate">
                         {habit.title}
                       </h3>
-                      <p className="font-editorial text-[26px] font-bold text-[#292A24] leading-none tabular-nums">
-                        {weekChecks} <span className="text-[16px] font-normal text-[#5E594D]">/ 7 days</span>
+                      <p className="font-editorial text-[21px] font-bold text-[#292A24] leading-tight tabular-nums">
+                        {weekChecks} <span className="text-[13px] font-normal text-[#5E594D]">/ 7 days</span>
                       </p>
-                      <p className="font-script text-[18px] text-[#5E594D] pt-0.5 truncate">
-                        {habit.description || (doneToday ? 'Great going!' : 'Every step counts.')}
+                      <p className="font-script text-[16px] text-[#5E594D] leading-snug truncate">
+                        {habit.description || (doneToday ? 'Great going!' : 'Ready?')}
                       </p>
-                      <svg width="58" height="6" viewBox="0 0 58 6" style={{ color: theme.lineColor }} className="opacity-70">
-                        <path d="M1 4.5 Q26 1, 57 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                      <svg width="46" height="5" viewBox="0 0 58 6" style={{ color: theme.lineColor }} className="opacity-70">
+                        <path d="M1 4.5 Q26 1, 57 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
                       </svg>
                     </div>
 
                     <div
                       style={{ backgroundColor: theme.archBg }}
-                      className="w-[118px] h-[116px] shrink-0 rounded-t-[58px] rounded-b-[16px] overflow-hidden"
+                      className="w-[84px] h-[84px] shrink-0 rounded-t-[42px] rounded-b-[14px] overflow-hidden"
                     >
                       <img
                         src={theme.art}
@@ -280,8 +302,8 @@ export const HabitsPage: React.FC = () => {
                   </div>
 
                   {/* Bottom progress bar */}
-                  <div className="flex items-center gap-3 pt-1">
-                    <div style={{ backgroundColor: theme.barTrack }} className="flex-1 h-2.5 rounded-full overflow-hidden">
+                  <div className="flex items-center gap-2.5 pt-0.5">
+                    <div style={{ backgroundColor: theme.barTrack }} className="flex-1 h-2 rounded-full overflow-hidden">
                       <motion.div
                         initial={{ width: 0 }}
                         animate={{ width: `${weekPct}%` }}
@@ -290,7 +312,7 @@ export const HabitsPage: React.FC = () => {
                         className="h-full rounded-full"
                       />
                     </div>
-                    <span className="text-[12.5px] font-semibold text-[#292A24] tabular-nums w-9 text-right">
+                    <span className="text-[11.5px] font-semibold text-[#292A24] tabular-nums w-8 text-right shrink-0">
                       {weekPct}%
                     </span>
                   </div>

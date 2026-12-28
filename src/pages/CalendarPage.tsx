@@ -12,7 +12,7 @@ import {
   startOfWeek,
   subMonths,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Plus, Clock, Trash2, Calendar as CalIcon, Repeat, Upload, Cake, SlidersHorizontal, Edit3, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Clock, Trash2, Calendar as CalIcon, Repeat, Upload, Cake, SlidersHorizontal, Edit3, X, Check } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatTime12h, getTodayISO, toISODate, uid } from '../utils/format';
 import { Modal } from '../components/ui/Modal';
@@ -46,9 +46,22 @@ import { SyncImportModal } from '../components/calendar/SyncImportModal';
 import { BirthdaysTab } from '../components/calendar/BirthdaysTab';
 import { UpcomingAgenda } from '../components/calendar/UpcomingAgenda';
 
+const WEEK_HOURS = Array.from({ length: 17 }, (_, i) => i + 6); // 6 AM – 10 PM
+const HOUR_HEIGHT = 56; // px per hour
+
+function parseMinutes(hhmm: string): number {
+  const [h, m] = (hhmm || '09:00').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function formatHourLabel(hour: number): string {
+  if (hour === 12) return '12 PM';
+  return hour > 12 ? `${hour - 12} PM` : `${hour} AM`;
+}
+
 export const CalendarPage: React.FC = () => {
   const { state, addEvent, updateEvent, deleteEvent, notify } = useApp();
-  const [viewMode, setViewMode] = useState<'month' | 'week' | 'day' | 'birthdays'>('month');
+  const [viewMode, setViewMode] = useState<'month' | 'week' | 'day' | 'birthdays'>('week');
   const [cursorDate, setCursorDate] = useState<Date>(new Date());
   const [draggingEventId, setDraggingEventId] = useState<string | null>(null);
 
@@ -292,88 +305,119 @@ export const CalendarPage: React.FC = () => {
   };
 
   const dayHeaders = weekStartsOn === 0 ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const showNowLine = nowMinutes >= 6 * 60 && nowMinutes <= 23 * 60;
+  const nowLineTop = ((nowMinutes - 6 * 60) / 60) * HOUR_HEIGHT;
 
   return (
-    <div className="min-h-screen paper-texture p-5 sm:p-8 lg:p-10 space-y-6">
-      {/* Illustrated Hero Banner */}
+    <div className="min-h-screen paper-texture px-4 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4">
+      {/* Compact Illustrated Amalfi Coastal Banner (No duplicate controls) */}
       <PageHeroBanner
         eyebrow="Time Blocking & Rhythm"
         title="Calendar"
         scriptLine="Plan your hours, protect your peace."
         imageSrc="/images/hero-coast.jpg"
         accentColor="#C94F32"
-        actions={
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex rounded-full bg-[#FBF5EA]/90 border border-[#292A24]/14 p-1 shadow-sm">
-              {(['month', 'week', 'day', 'birthdays'] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setViewMode(m)}
-                  className={cn(
-                    'px-3.5 py-1.5 rounded-full text-xs font-medium capitalize transition-colors',
-                    viewMode === m ? 'bg-[#292A24] text-[#F8F0E2]' : 'text-[#5E594D] hover:text-[#292A24]'
-                  )}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={() => openCreateModal()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#C94F32] text-[#FBF5EA] text-sm font-medium hover:bg-[#AE4127] shadow-sm transition-colors"
-            >
-              <Plus className="w-4 h-4" /> New Event
-            </button>
-          </div>
-        }
       />
 
-      {/* Date Navigation Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 editorial-panel px-5 py-3">
-        <div className="flex items-center gap-3">
-          <button onClick={stepPrev} className="p-1.5 rounded-full hover:bg-[#292A24]/8">
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <h2 className="font-editorial text-xl sm:text-2xl font-semibold min-w-[190px] text-center">
-            {(viewMode === 'month' || viewMode === 'birthdays') && format(cursorDate, 'MMMM yyyy')}
-            {viewMode === 'week' && `${format(weekDays[0], 'MMM d')} – ${format(weekDays[6], 'MMM d, yyyy')}`}
-            {viewMode === 'day' && format(cursorDate, 'EEEE, MMMM d')}
-          </h2>
-          <button onClick={stepNext} className="p-1.5 rounded-full hover:bg-[#292A24]/8">
-            <ChevronRight className="w-5 h-5" />
-          </button>
+      {/* Slim, Airy Editorial Top Bar */}
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFFDF9] border border-[#E6DDD0] px-4 sm:px-5 py-3 shadow-[0_2px_10px_rgba(72,54,34,0.04)]">
+        {/* Left: Dynamic Period Title + < Today > */}
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <h1 className="font-editorial text-[24px] sm:text-[28px] font-bold text-[#292A24] leading-none whitespace-nowrap">
+            {(viewMode === 'month' || viewMode === 'birthdays') && (
+              <>
+                {format(cursorDate, 'MMMM yyyy')}
+                <span className="text-[#C85A32]">.</span>
+              </>
+            )}
+            {viewMode === 'week' && (
+              <>
+                {format(weekDays[0], 'd MMM')} – {format(weekDays[6], 'd MMM')}
+                <span className="text-[#C85A32]">.</span>
+              </>
+            )}
+            {viewMode === 'day' && (
+              <>
+                {format(cursorDate, 'EEE, MMM d')}
+                <span className="text-[#C85A32]">.</span>
+              </>
+            )}
+          </h1>
+
+          <div className="inline-flex items-center rounded-full bg-[#FAF6F0] border border-[#E6DDD0] p-0.5">
+            <button
+              type="button"
+              onClick={stepPrev}
+              aria-label="Previous period"
+              className="p-1 rounded-full text-[#5E594D] hover:bg-[#EFE8DC] hover:text-[#292A24] transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCursorDate(new Date())}
+              className="px-2.5 py-0.5 text-[11.5px] font-medium text-[#292A24] hover:text-[#C85A32] transition-colors"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={stepNext}
+              aria-label="Next period"
+              className="p-1 rounded-full text-[#5E594D] hover:bg-[#EFE8DC] hover:text-[#292A24] transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 relative">
+        {/* Right: Segmented View Switcher + Layers/Import menu + + Event */}
+        <div className="flex flex-wrap items-center gap-2 relative">
+          <div className="inline-flex rounded-full bg-[#FAF6F0] border border-[#E6DDD0] p-0.5">
+            {(['month', 'week', 'day', 'birthdays'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setViewMode(m)}
+                className={cn(
+                  'px-3 py-1 rounded-full text-xs font-medium capitalize transition-colors',
+                  viewMode === m
+                    ? 'bg-[#292A24] text-[#FAF6F0] shadow-xs'
+                    : 'text-[#5E594D] hover:text-[#292A24]'
+                )}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => setCustomizeOpen((o) => !o)}
+            title="Layers & Import .ics"
+            aria-label="Layers and import"
             className={cn(
-              'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors',
+              'p-2 rounded-full border transition-colors',
               customizeOpen
-                ? 'border-[#C94F32]/40 bg-[#F8E8E2] text-[#292A24]'
-                : 'border-[#292A24]/16 text-[#5E594D] hover:text-[#292A24] hover:bg-[#EAD7BC]/50'
+                ? 'border-[#C85A32]/40 bg-[#F8EAE4] text-[#C85A32]'
+                : 'border-[#E6DDD0] bg-[#FAF6F0] text-[#5E594D] hover:text-[#292A24]'
             )}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            Customize
+            <SlidersHorizontal className="w-4 h-4" />
           </button>
+
           <button
-            onClick={() => setSyncModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-[#292A24]/16 text-[#5E594D] hover:text-[#292A24] hover:bg-[#EAD7BC]/50 transition-colors"
+            type="button"
+            onClick={() => openCreateModal()}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#C85A32] text-[#FFFDF9] text-xs font-medium hover:bg-[#AE4825] shadow-sm transition-colors"
           >
-            <Upload className="w-3.5 h-3.5" />
-            Import .ics
-          </button>
-          <button
-            onClick={() => setCursorDate(new Date())}
-            className="px-3.5 py-1.5 rounded-full text-xs font-medium border border-[#292A24]/16 hover:bg-[#EAD7BC]/60"
-          >
-            Today
+            <Plus className="w-3.5 h-3.5" /> Event
           </button>
 
           {customizeOpen && (
-            <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-[#FBF5EA] border border-[#292A24]/16 shadow-xl p-4 z-40 space-y-3">
+            <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-[#FFFDF9] border border-[#E6DDD0] shadow-xl p-4 z-50 space-y-3">
               <div className="flex items-center justify-between">
                 <p className="font-editorial text-lg font-semibold text-[#292A24]">Calendar Layers</p>
                 <button
@@ -385,10 +429,7 @@ export const CalendarPage: React.FC = () => {
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <p className="text-[11px] text-[#7E786B] -mt-1.5">
-                Show, hide, or rename sections to suit your rhythm.
-              </p>
-              <div className="space-y-2.5 pt-1">
+              <div className="space-y-2.5">
                 {LIFE_RHYTHM_LAYERS.map((layer) => {
                   const enabled = activeLayers[layer.id];
                   return (
@@ -401,7 +442,7 @@ export const CalendarPage: React.FC = () => {
                         type="text"
                         value={layerLabels[layer.id]}
                         onChange={(e) => updateLayerLabel(layer.id, e.target.value)}
-                        className="flex-1 min-w-0 bg-transparent border-b border-[#292A24]/12 focus:border-[#C94F32] text-xs text-[#292A24] py-0.5 focus:outline-none"
+                        className="flex-1 min-w-0 bg-transparent border-b border-[#E6DDD0] focus:border-[#C85A32] text-xs text-[#292A24] py-0.5 focus:outline-none"
                       />
                       <button
                         type="button"
@@ -410,7 +451,7 @@ export const CalendarPage: React.FC = () => {
                         onClick={() => toggleLayer(layer.id)}
                         className={cn(
                           'relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors',
-                          enabled ? 'bg-[#C94F32]' : 'bg-[#DED4C7]'
+                          enabled ? 'bg-[#C85A32]' : 'bg-[#DED4C7]'
                         )}
                       >
                         <span
@@ -424,14 +465,27 @@ export const CalendarPage: React.FC = () => {
                   );
                 })}
               </div>
+              <div className="pt-2 border-t border-[#EFE8DC]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomizeOpen(false);
+                    setSyncModalOpen(true);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF6F0] border border-[#E6DDD0] text-xs font-medium text-[#292A24] hover:border-[#C85A32]/40 transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#C85A32]" />
+                  Import .ics Calendar
+                </button>
+              </div>
             </div>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Main Grid + Upcoming Sidebar */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <div className="xl:col-span-9">
+      {/* Main Grid (Full-width in Week view; sidebar shown in Month / Day / Birthdays) */}
+      <div className={cn('grid grid-cols-1 gap-5', viewMode !== 'week' && 'xl:grid-cols-12')}>
+        <div className={cn(viewMode !== 'week' ? 'xl:col-span-9' : 'w-full')}>
           {/* MONTH VIEW */}
           {viewMode === 'month' && (
             <div className="editorial-panel overflow-hidden">
@@ -567,88 +621,257 @@ export const CalendarPage: React.FC = () => {
             </div>
           )}
 
-          {/* WEEK VIEW */}
+          {/* FULL-WIDTH HOURLY WEEK VIEW (6 AM – 10 PM) */}
           {viewMode === 'week' && (
-            <div className="editorial-panel p-4 overflow-x-auto">
-              <div className="grid grid-cols-7 gap-3 min-w-[700px]">
-                {weekDays.map((day) => {
-                  const iso = toISODate(day);
-                  const isToday = isSameDay(day, new Date());
-                  const evs = visibleEvents
-                    .filter((e) => e.date === iso)
-                    .sort((a, b) => a.startTime.localeCompare(b.startTime));
-                  const bdays = activeLayers.social
-                    ? birthdays.filter((b) => birthdayOccursOnDate(b, day))
-                    : [];
-                  return (
-                    <div
-                      key={iso}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => handleDropOnDate(iso)}
-                      className={cn(
-                        'rounded-2xl p-3 border min-h-[360px] flex flex-col',
-                        isToday
-                          ? 'bg-[#C94F32]/5 border-[#C94F32]/40'
-                          : 'bg-[#FBF5EA]/60 border-[#292A24]/10'
-                      )}
-                    >
-                      <div className="text-center pb-2 mb-3 border-b border-[#292A24]/10">
-                        <p className="text-[10px] uppercase tracking-wider text-[#7E786B]">
-                          {format(day, 'EEE')}
-                        </p>
-                        <div className="inline-flex items-center gap-1">
-                          <p className={cn('font-editorial text-2xl font-bold', isToday && 'text-[#C94F32]')}>
-                            {format(day, 'd')}
+            <div className="rounded-[22px] bg-[#FFFDF9] border border-[#E6DDD0] shadow-[0_4px_18px_rgba(72,54,34,0.05)] overflow-hidden">
+              <div className="overflow-x-auto">
+                <div className="min-w-[820px]">
+                  {/* Day Column Headers */}
+                  <div className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] border-b border-[#EFE8DC] bg-[#FAF6F0]/75">
+                    <div className="p-2" />
+                    {weekDays.map((day) => {
+                      const iso = toISODate(day);
+                      const isToday = isSameDay(day, now);
+                      const dayEvs = visibleEvents.filter((e) => e.date === iso);
+                      const dayHabitsDone = state.habits.filter((h) => !h.archived && h.logs[iso]).length;
+                      const isLoggedPeriod = Boolean(cycleSummary?.loggedDatesSet.has(iso));
+                      const isEstPeriod = !isLoggedPeriod && Boolean(cycleSummary?.estimatedDatesSet.has(iso));
+                      return (
+                        <div
+                          key={iso}
+                          className={cn(
+                            'py-2.5 px-2 text-center border-l border-[#EFE8DC]',
+                            isToday && 'bg-[#C85A32]/[0.04]'
+                          )}
+                        >
+                          <p
+                            className={cn(
+                              'text-[10px] font-semibold uppercase tracking-[0.14em]',
+                              isToday ? 'text-[#C85A32]' : 'text-[#7E786B]'
+                            )}
+                          >
+                            {format(day, 'EEE')}
                           </p>
-                          {cycleSummary?.loggedDatesSet.has(iso) && (
-                            <span className="w-2 h-2 rounded-full bg-[#B55B6A]" title="Logged period day" />
-                          )}
-                          {!cycleSummary?.loggedDatesSet.has(iso) && cycleSummary?.estimatedDatesSet.has(iso) && (
+                          <div className="mt-1 flex justify-center">
                             <span
-                              className="w-2 h-2 rounded-full border border-dashed border-[#B55B6A] bg-[#F7E7EA]"
-                              title="Estimated upcoming period day"
-                            />
-                          )}
+                              className={cn(
+                                'font-editorial text-[20px] font-bold w-8 h-8 rounded-full flex items-center justify-center leading-none',
+                                isToday ? 'bg-[#C85A32] text-[#FFFDF9] shadow-xs' : 'text-[#292A24]'
+                              )}
+                            >
+                              {format(day, 'd')}
+                            </span>
+                          </div>
+                          {/* Tiny activity / habit / cycle dots */}
+                          <div className="mt-1.5 flex items-center justify-center gap-1 min-h-[7px]">
+                            {dayEvs.slice(0, 3).map((ev) => (
+                              <span
+                                key={ev.id}
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: ev.color || '#5D7A8C' }}
+                              />
+                            ))}
+                            {dayHabitsDone > 0 && (
+                              <span
+                                className="w-1.5 h-1.5 rounded-full bg-[#6E7F5B]"
+                                title={`${dayHabitsDone} habit${dayHabitsDone === 1 ? '' : 's'} kept`}
+                              />
+                            )}
+                            {isLoggedPeriod && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#B55B6A]" title="Logged period day" />
+                            )}
+                            {isEstPeriod && (
+                              <span className="w-1.5 h-1.5 rounded-full border border-dashed border-[#B55B6A]" title="Estimated period day" />
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <div className="space-y-2 flex-1">
-                        {bdays.map((b) => (
-                          <div
-                            key={b.id}
-                            onClick={() => setViewMode('birthdays')}
-                            className="inline-flex w-full items-center gap-1.5 px-2 py-1 rounded-full bg-[#F7EEDB] text-[#8E651C] border border-[#C89332]/25 text-[11px] font-medium cursor-pointer"
-                            title={getBirthdayInfo(b, day).summaryText}
-                          >
-                            <Cake className="w-3 h-3 shrink-0 text-[#C89332]" />
-                            <span className="truncate">{b.name}</span>
-                          </div>
-                        ))}
-                        {evs.map((ev) => (
-                          <div
-                            key={ev.id}
-                            draggable
-                            onDragStart={() => setDraggingEventId(ev.id)}
-                            onClick={() => setPreviewEvent(ev)}
-                            onDoubleClick={() => openEditModal(ev)}
-                            className="p-2.5 rounded-xl text-white text-xs cursor-grab hover:opacity-95 shadow-sm"
-                            style={{ backgroundColor: ev.color || '#C94F32' }}
-                          >
-                            <p className="font-semibold leading-snug">{ev.title}</p>
-                            <p className="opacity-85 text-[10.5px] mt-0.5 tabular-nums">
-                              {ev.allDay ? 'All day' : `${formatTime12h(ev.startTime)} – ${formatTime12h(ev.endTime)}`}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                      <button
-                        onClick={() => openCreateModal(iso)}
-                        className="mt-2 py-1.5 text-[11px] text-[#7E786B] hover:text-[#C94F32] border border-dashed border-[#292A24]/18 rounded-xl"
-                      >
-                        + Add
-                      </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Dedicated All-Day Strip (Birthdays, All-Day Events & Due Tasks) */}
+                  <div className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] border-b border-[#EFE8DC] bg-[#FAF6F0]/45">
+                    <div className="px-2 py-2 flex items-center justify-end pr-2.5">
+                      <span className="text-[10px] font-medium text-[#8E8678] uppercase tracking-wider">
+                        all day
+                      </span>
                     </div>
-                  );
-                })}
+                    {weekDays.map((day) => {
+                      const iso = toISODate(day);
+                      const isToday = isSameDay(day, now);
+                      const bdays = activeLayers.social
+                        ? birthdays.filter((b) => birthdayOccursOnDate(b, day))
+                        : [];
+                      const allDayEvs = visibleEvents.filter((e) => e.date === iso && e.allDay);
+                      const dueTasks = state.tasks.filter((t) => t.dueDate === iso && !t.completed);
+                      return (
+                        <div
+                          key={iso}
+                          className={cn(
+                            'p-1.5 border-l border-[#EFE8DC] space-y-1 min-h-[38px]',
+                            isToday && 'bg-[#C85A32]/[0.03]'
+                          )}
+                        >
+                          {bdays.map((b) => (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={() => setPreviewBirthday(b)}
+                              className="w-full inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F5E6EA] text-[#8E5A68] text-[10.5px] font-medium truncate hover:opacity-85"
+                            >
+                              <Cake className="w-2.5 h-2.5 shrink-0" />
+                              <span className="truncate">{b.name}</span>
+                            </button>
+                          ))}
+                          {allDayEvs.map((ev) => (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              onClick={() => setPreviewEvent(ev)}
+                              onDoubleClick={() => openEditModal(ev)}
+                              style={{ backgroundColor: ev.color || '#8E5A68' }}
+                              className="w-full text-left px-2 py-0.5 rounded-full text-white text-[10.5px] font-medium truncate hover:opacity-90"
+                            >
+                              {ev.title}
+                            </button>
+                          ))}
+                          {dueTasks.slice(0, 2).map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() =>
+                                setPreviewTaskTitle({
+                                  title: t.title,
+                                  date: t.dueDate,
+                                  description: t.description,
+                                  priority: t.priority,
+                                })
+                              }
+                              className="w-full inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E6DDD0] text-[#4E4A40] text-[10.5px] truncate hover:border-[#C85A32]/40"
+                            >
+                              <Check className="w-2.5 h-2.5 shrink-0 text-[#6E7F5B]" />
+                              <span className="truncate">{t.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Scrollable Hourly Grid (6 AM – 10 PM) */}
+                  <div className="max-h-[calc(100vh-235px)] overflow-y-auto relative">
+                    <div
+                      className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] relative"
+                      style={{ height: WEEK_HOURS.length * HOUR_HEIGHT }}
+                    >
+                      {/* Time axis */}
+                      <div className="relative bg-[#FAF6F0]/30">
+                        {WEEK_HOURS.map((hour, i) => (
+                          <div
+                            key={hour}
+                            style={{ top: i * HOUR_HEIGHT, height: HOUR_HEIGHT }}
+                            className="absolute inset-x-0 pr-2.5 text-right"
+                          >
+                            <span className="inline-block -translate-y-2 text-[10px] font-medium text-[#8E8678] tabular-nums">
+                              {formatHourLabel(hour)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* 7 Day Columns */}
+                      {weekDays.map((day) => {
+                        const iso = toISODate(day);
+                        const isToday = isSameDay(day, now);
+                        const timedEvs = visibleEvents.filter((e) => e.date === iso && !e.allDay);
+
+                        return (
+                          <div
+                            key={iso}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={() => handleDropOnDate(iso)}
+                            className={cn(
+                              'relative border-l border-[#EFE8DC]',
+                              isToday && 'bg-[#C85A32]/[0.025]'
+                            )}
+                          >
+                            {/* Clickable empty hour slots */}
+                            {WEEK_HOURS.map((hour, i) => (
+                              <button
+                                key={hour}
+                                type="button"
+                                onClick={() =>
+                                  openCreateModal(iso, `${String(hour).padStart(2, '0')}:00`)
+                                }
+                                style={{ top: i * HOUR_HEIGHT, height: HOUR_HEIGHT }}
+                                aria-label={`Add event on ${format(day, 'MMM d')} at ${formatHourLabel(hour)}`}
+                                className="absolute inset-x-0 border-b border-[#EFE8DC] hover:bg-[#FAF6F0]/80 transition-colors cursor-pointer"
+                              />
+                            ))}
+
+                            {/* Live Current-Time Indicator Line on Today */}
+                            {isToday && showNowLine && (
+                              <div
+                                aria-hidden="true"
+                                style={{ top: nowLineTop }}
+                                className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                              >
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#C85A32] -ml-1.25 shadow-xs" />
+                                <span className="flex-1 h-[1.5px] bg-[#C85A32]" />
+                              </div>
+                            )}
+
+                            {/* Color-Coded Time Blocks */}
+                            {timedEvs.map((ev) => {
+                              const startMin = parseMinutes(ev.startTime);
+                              const endMin = Math.max(startMin + 30, parseMinutes(ev.endTime));
+                              const clampedStart = Math.max(6 * 60, startMin);
+                              const clampedEnd = Math.min(23 * 60, endMin);
+                              if (clampedEnd <= 6 * 60 || clampedStart >= 23 * 60) return null;
+
+                              const top = ((clampedStart - 6 * 60) / 60) * HOUR_HEIGHT + 2;
+                              const height = Math.max(
+                                32,
+                                ((clampedEnd - clampedStart) / 60) * HOUR_HEIGHT - 4
+                              );
+
+                              return (
+                                <div
+                                  key={ev.id}
+                                  draggable
+                                  onDragStart={() => setDraggingEventId(ev.id)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPreviewEvent(ev);
+                                  }}
+                                  onDoubleClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditModal(ev);
+                                  }}
+                                  style={{
+                                    top,
+                                    height,
+                                    backgroundColor: ev.color || '#5D7A8C',
+                                  }}
+                                  className="absolute inset-x-1 z-10 rounded-xl px-2.5 py-1.5 text-white text-left cursor-grab active:cursor-grabbing hover:brightness-95 shadow-sm overflow-hidden transition-all"
+                                >
+                                  <p className="text-[11.5px] font-semibold leading-tight truncate">
+                                    {ev.title}
+                                  </p>
+                                  {height >= 42 && (
+                                    <p className="text-[10px] opacity-85 tabular-nums truncate mt-0.5">
+                                      {formatTime12h(ev.startTime)} – {formatTime12h(ev.endTime)}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -735,23 +958,25 @@ export const CalendarPage: React.FC = () => {
           )}
         </div>
 
-        {/* Unified 14-Day Upcoming Agenda */}
-        <UpcomingAgenda
-          events={visibleEvents}
-          tasks={state.tasks}
-          birthdays={activeLayers.social ? birthdays : []}
-          onSelectEvent={(ev) => setPreviewEvent(ev)}
-          onDoubleClickEvent={(ev) => openEditModal(ev)}
-          onSelectTask={(t) =>
-            setPreviewTaskTitle({
-              title: t.title,
-              date: t.dueDate,
-              description: t.description,
-              priority: t.priority,
-            })
-          }
-          onSelectBirthday={(b) => setPreviewBirthday(b)}
-        />
+        {/* Unified 14-Day Upcoming Agenda (hidden in full-width Week view) */}
+        {viewMode !== 'week' && (
+          <UpcomingAgenda
+            events={visibleEvents}
+            tasks={state.tasks}
+            birthdays={activeLayers.social ? birthdays : []}
+            onSelectEvent={(ev) => setPreviewEvent(ev)}
+            onDoubleClickEvent={(ev) => openEditModal(ev)}
+            onSelectTask={(t) =>
+              setPreviewTaskTitle({
+                title: t.title,
+                date: t.dueDate,
+                description: t.description,
+                priority: t.priority,
+              })
+            }
+            onSelectBirthday={(b) => setPreviewBirthday(b)}
+          />
+        )}
       </div>
 
       {/* Single-Tap Event Preview Modal */}

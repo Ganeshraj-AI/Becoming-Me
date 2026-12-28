@@ -13,7 +13,7 @@ import {
   RefreshCw,
   ChevronsRight,
   ChevronsLeft,
-  Plus,
+  Sparkles,
   Settings,
   Droplets,
 } from 'lucide-react';
@@ -88,7 +88,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeRoute, onNavigate, class
           <button
             onClick={() => {
               onNavigate('home');
-              window.setTimeout(() => document.getElementById('quick-capture-input')?.focus(), 120);
+              let attempts = 0;
+              const focusCapture = () => {
+                const el = document.getElementById('quick-capture-input');
+                if (el) {
+                  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  window.setTimeout(() => el.focus({ preventScroll: true }), 180);
+                } else if (attempts < 10) {
+                  attempts += 1;
+                  window.setTimeout(focusCapture, 80);
+                }
+              };
+              window.setTimeout(focusCapture, 80);
             }}
             title="Quick Capture"
             className={cn(
@@ -96,7 +107,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeRoute, onNavigate, class
               collapsed ? 'w-10 h-10' : 'h-9 px-3.5 text-xs font-medium'
             )}
           >
-            <Plus className="w-4 h-4 stroke-[2.4]" />
+            <Sparkles className="w-4 h-4" />
             {!collapsed && <span>Quick Capture</span>}
           </button>
         </div>

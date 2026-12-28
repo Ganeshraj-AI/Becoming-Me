@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, parseISO } from 'date-fns';
 import {
@@ -12,6 +12,8 @@ import {
   Sun,
   Trophy,
   Star,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ChevronDown,
   Trash2,
@@ -25,15 +27,33 @@ import {
   Moon,
   Sunrise,
   Sunset,
+  SlidersHorizontal,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DAILY_REFLECTIONS } from '../data/seed';
 import { getTimeOfDayGreeting } from '../utils/gamification';
+import { XpBurstEffect } from '../components/habits/XpBurstEffect';
 import { getHabitArtwork } from '../utils/habitArtwork';
 import { formatTime12h, getTodayISO, getWeekDates, toISODate } from '../utils/format';
 import { parseQuickCapture, type ParsedCapture, type QuickCaptureType } from '../utils/quickCapture';
 import { Modal } from '../components/ui/Modal';
 import { CycleCareCard } from '../components/wellness/CycleCareCard';
+import { HomeWidgetShell } from '../components/home/HomeWidgetShell';
+import {
+  BreatheMiniWidget,
+  ConsistencyHeatmapWidget,
+  MiniLibraryWidget,
+  WaterMiniWidget,
+} from '../components/home/ExtraHomeWidgets';
+import {
+  DEFAULT_HOME_LAYOUT,
+  HOME_WIDGET_REGISTRY,
+  loadHomeLayout,
+  saveHomeLayout,
+  type HomeWidgetConfig,
+  type HomeWidgetId,
+} from '../utils/homeWidgets';
 import type { CalendarEvent, Task } from '../types';
 import { cn } from '../utils/cn';
 
@@ -88,6 +108,81 @@ export const HomePage: React.FC = () => {
   // Notifications popover
   const [notifOpen, setNotifOpen] = useState(false);
   const unreadCount = state.notifications.filter((n) => !n.read).length;
+
+  // Apple-style Customizable Home Widget Layout
+  const [homeLayout, setHomeLayout] = useState<HomeWidgetConfig[]>(() =>
+    loadHomeLayout(state.profile.email)
+  );
+  const [isEditingLayout, setIsEditingLayout] = useState(false);
+  const [addWidgetOpen, setAddWidgetOpen] = useState(false);
+  const [dragWidgetId, setDragWidgetId] = useState<HomeWidgetId | null>(null);
+  const [dragOverWidgetId, setDragOverWidgetId] = useState<HomeWidgetId | null>(null);
+
+  const commitLayout = (next: HomeWidgetConfig[]) => {
+    const normalized = next.map((w, idx) => ({ ...w, order: idx }));
+    setHomeLayout(normalized);
+    saveHomeLayout(normalized, state.profile.email);
+  };
+
+  const handleResizeWidget = (id: HomeWidgetId, colSpan: 1 | 2 | 3) => {
+    commitLayout(homeLayout.map((w) => (w.id === id ? { ...w, colSpan } : w)));
+  };
+
+  const handleToggleWidgetVisible = (id: HomeWidgetId, visible: boolean) => {
+    commitLayout(homeLayout.map((w) => (w.id === id ? { ...w, visible } : w)));
+  };
+
+  const handleReorderWidgets = (sourceId: HomeWidgetId, targetId: HomeWidgetId) => {
+    if (sourceId === targetId) return;
+    const ordered = [...homeLayout].sort((a, b) => a.order - b.order);
+    const fromIdx = ordered.findIndex((w) => w.id === sourceId);
+    const toIdx = ordered.findIndex((w) => w.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = ordered.splice(fromIdx, 1);
+    ordered.splice(toIdx, 0, moved);
+    commitLayout(ordered);
+  };
+
+  const visibleWidgets = useMemo(
+    () =>
+      homeLayout
+        .filter((w) => w.visible && (w.id !== 'cycle_care' || state.cycleSettings.enabled))
+        .sort((a, b) => a.order - b.order),
+    [homeLayout, state.cycleSettings.enabled]
+  );
+
+  const hiddenWidgets = useMemo(
+    () =>
+      HOME_WIDGET_REGISTRY.filter((meta) => {
+        const cfg = homeLayout.find((w) => w.id === meta.id);
+        if (meta.id === 'cycle_care' && !state.cycleSettings.enabled) return false;
+        return cfg ? !cfg.visible : false;
+      }),
+    [homeLayout, state.cycleSettings.enabled]
+  );
+
+  const widgetShellProps = (cfg: HomeWidgetConfig) => ({
+    config: cfg,
+    isEditing: isEditingLayout,
+    isDragging: dragWidgetId === cfg.id,
+    isDragOver: dragOverWidgetId === cfg.id && dragWidgetId !== cfg.id,
+    onDragStart: () => setDragWidgetId(cfg.id),
+    onDragOver: (e: React.DragEvent) => {
+      e.preventDefault();
+      if (dragOverWidgetId !== cfg.id) setDragOverWidgetId(cfg.id);
+    },
+    onDrop: () => {
+      if (dragWidgetId) handleReorderWidgets(dragWidgetId, cfg.id);
+      setDragWidgetId(null);
+      setDragOverWidgetId(null);
+    },
+    onDragEnd: () => {
+      setDragWidgetId(null);
+      setDragOverWidgetId(null);
+    },
+    onResize: (span: 1 | 2 | 3) => handleResizeWidget(cfg.id, span),
+    onHide: () => handleToggleWidgetVisible(cfg.id, false),
+  });
 
   // Quick capture state
   const [captureInput, setCaptureInput] = useState('');
@@ -161,6 +256,12 @@ export const HomePage: React.FC = () => {
   const weekDates = useMemo(() => getWeekDates(new Date(), 1), []);
   const primaryHabit = activeHabits[0];
   const [xpPopId, setXpPopId] = useState<string | null>(null);
+  const [burstMap, setBurstMap] = useState<Record<string, number>>({});
+  const habitsScrollRef = useRef<HTMLDivElement>(null);
+
+  const scrollHabitsRow = (dir: -1 | 1) => {
+    habitsScrollRef.current?.scrollBy({ left: dir * 320, behavior: 'smooth' });
+  };
 
   const getHabitTint = (hex: string, done: boolean): string => {
     const map: Record<string, string> = {
@@ -179,8 +280,18 @@ export const HomePage: React.FC = () => {
     const wasDone = h ? Boolean(h.logs[todayISO]) : false;
     toggleHabitLog(habitId, todayISO);
     if (!wasDone) {
+      const key = Date.now();
       setXpPopId(habitId);
-      window.setTimeout(() => setXpPopId((curr) => (curr === habitId ? null : curr)), 1100);
+      setBurstMap((prev) => ({ ...prev, [habitId]: key }));
+      window.setTimeout(() => setXpPopId((curr) => (curr === habitId ? null : curr)), 1150);
+      window.setTimeout(() => {
+        setBurstMap((prev) => {
+          if (prev[habitId] !== key) return prev;
+          const next = { ...prev };
+          delete next[habitId];
+          return next;
+        });
+      }, 1200);
     }
   };
 
@@ -423,7 +534,7 @@ export const HomePage: React.FC = () => {
             <div className="relative hidden sm:block">
               <Search className="w-4 h-4 text-[#5E594D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                id="quick-capture-input"
+                id="global-search-input"
                 type="text"
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
@@ -656,31 +767,133 @@ export const HomePage: React.FC = () => {
                 </button>
               ))}
             </div>
+
+            {/* Subtle Customize Home button */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditingLayout((prev) => !prev);
+                setAddWidgetOpen(false);
+              }}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium border backdrop-blur-md transition-colors',
+                isEditingLayout
+                  ? 'bg-[#C85A32] border-[#C85A32] text-[#FFFDF9]'
+                  : 'bg-[#FBF5EA]/90 border-[#292A24]/15 text-[#292A24] hover:bg-[#EFE0C9]'
+              )}
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              {isEditingLayout ? 'Editing' : 'Customize'}
+            </button>
           </div>
         </motion.div>
       </section>
 
       {/* =================================================================
-          MAIN BENTO DASHBOARD GRID
+          MAIN BENTO DASHBOARD GRID (Apple-Style Customizable Widgets)
       ================================================================== */}
       <main className="px-5 sm:px-8 lg:px-10 pb-8 flex-1 space-y-5 relative z-10">
+        {/* Edit Mode Control Bar */}
+        <AnimatePresence>
+          {isEditingLayout && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="sticky top-3 z-50 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#FFFDF9]/95 backdrop-blur-md border border-[#C85A32]/35 px-4 py-2.5 shadow-[0_10px_28px_rgba(41,42,36,0.12)]"
+            >
+              <div className="flex items-center gap-2 relative">
+                <button
+                  type="button"
+                  onClick={() => setAddWidgetOpen((o) => !o)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FAF6F0] border border-[#E6DDD0] text-xs font-medium text-[#292A24] hover:border-[#C85A32]/40 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#C85A32]" />
+                  Add Widget {hiddenWidgets.length > 0 && `(${hiddenWidgets.length})`}
+                </button>
+                <span className="hidden sm:inline text-xs text-[#6E685C]">
+                  Drag widgets to reorder · Toggle 1× / 2× / Full width
+                </span>
+
+                {addWidgetOpen && (
+                  <div className="absolute left-0 top-full mt-2 w-64 rounded-2xl bg-[#FFFDF9] border border-[#E6DDD0] shadow-xl p-3 space-y-1.5 z-50">
+                    <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7E786B]">
+                      Hidden Widgets
+                    </p>
+                    {hiddenWidgets.length === 0 ? (
+                      <p className="px-2 py-2 text-xs text-[#6E685C]">All widgets are visible on Home.</p>
+                    ) : (
+                      hiddenWidgets.map((meta) => (
+                        <button
+                          key={meta.id}
+                          type="button"
+                          onClick={() => {
+                            handleToggleWidgetVisible(meta.id, true);
+                            setAddWidgetOpen(false);
+                          }}
+                          className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-[#FAF6F0] transition-colors flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#292A24] truncate">{meta.title}</p>
+                            <p className="text-[10.5px] text-[#7E786B] truncate">{meta.description}</p>
+                          </div>
+                          <Plus className="w-3.5 h-3.5 text-[#C85A32] shrink-0" />
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => commitLayout(DEFAULT_HOME_LAYOUT)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium text-[#6E685C] hover:text-[#292A24]"
+                >
+                  <RotateCcw className="w-3 h-3" /> Reset to Default
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditingLayout(false);
+                    setAddWidgetOpen(false);
+                  }}
+                  className="px-4 py-1.5 rounded-full bg-[#C85A32] text-[#FFFDF9] text-xs font-medium hover:bg-[#AE4825] shadow-xs"
+                >
+                  Done
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Responsive 3-Column Dense Grid — Ordered via CSS `order` */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 grid-flow-dense">
         {/* ROW 1: Today's Focus | Your Day | Habit Tracker */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="contents">
           {/* TODAY'S FOCUS */}
+          {(() => {
+            const cfg = visibleWidgets.find((w) => w.id === 'today_focus');
+            if (!cfg) return null;
+            return (
+              <div style={{ order: cfg.order }} className="contents">
+                <HomeWidgetShell {...widgetShellProps(cfg)}>
           <motion.div
             whileHover={{ y: -2 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className="lg:col-span-5 editorial-panel p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between min-h-[250px]"
+            className="editorial-panel p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between min-h-[250px]"
           >
-            <div className="relative z-10 max-w-[78%] sm:max-w-[72%]">
+            <div className="relative z-10">
+              {/* Full-width header so '2 priorities' aligns cleanly at far right edge */}
               <div className="flex items-center justify-between gap-2 mb-1">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#C94F32] fill-[#C94F32]" />
-                  <h2 className="font-editorial text-[24px] sm:text-[26px] font-semibold text-[#292A24] leading-tight">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-4 h-4 text-[#C94F32] fill-[#C94F32] shrink-0" />
+                  <h2 className="font-editorial text-[24px] sm:text-[26px] font-semibold text-[#292A24] leading-tight truncate">
                     Today's Focus
                   </h2>
                 </div>
-                <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#E9D39D] text-[#292A24] shrink-0">
+                <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#E9D39D] text-[#292A24] shrink-0 whitespace-nowrap">
                   {focusTasks.length} {focusTasks.length === 1 ? 'priority' : 'priorities'}
                 </span>
               </div>
@@ -689,7 +902,7 @@ export const HomePage: React.FC = () => {
               </p>
 
               {/* Priority tasks list */}
-              <div className="space-y-3">
+              <div className="space-y-3 max-w-[78%] sm:max-w-[68%]">
                 {focusTasks.length === 0 ? (
                   <p className="text-sm text-[#7E786B] italic">No priorities selected yet.</p>
                 ) : (
@@ -765,19 +978,33 @@ export const HomePage: React.FC = () => {
 
             {/* Classical Greco-Roman Bust with Terracotta Swoop */}
             <div
-              className="hidden sm:block absolute -right-3 -bottom-3 w-[165px] h-[175px] pointer-events-none select-none"
+              className="hidden sm:block absolute -right-2 -bottom-2 w-[160px] h-[168px] pointer-events-none select-none mix-blend-multiply"
+              style={{
+                maskImage: 'radial-gradient(ellipse 85% 85% at 60% 60%, black 50%, transparent 100%)',
+                WebkitMaskImage: 'radial-gradient(ellipse 85% 85% at 60% 60%, black 50%, transparent 100%)',
+              }}
               aria-hidden="true"
             >
               <img
                 src="/images/focus-bust.jpg"
                 alt=""
-                className="w-full h-full object-contain mix-blend-multiply brightness-[1.06] contrast-[1.05]"
+                className="w-full h-full object-contain brightness-[1.06] contrast-[1.08]"
               />
             </div>
           </motion.div>
+                </HomeWidgetShell>
+              </div>
+            );
+          })()}
 
           {/* YOUR DAY */}
-          <div className="lg:col-span-4 editorial-panel p-5 sm:p-6 flex flex-col justify-between min-h-[250px]">
+          {(() => {
+            const cfg = visibleWidgets.find((w) => w.id === 'your_day');
+            if (!cfg) return null;
+            return (
+              <div style={{ order: cfg.order }} className="contents">
+                <HomeWidgetShell {...widgetShellProps(cfg)}>
+          <div className="editorial-panel p-5 sm:p-6 flex flex-col justify-between min-h-[250px]">
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
                 <h2 className="font-editorial text-[23px] font-semibold text-[#292A24] leading-tight">
@@ -849,9 +1076,19 @@ export const HomePage: React.FC = () => {
               </button>
             </div>
           </div>
+                </HomeWidgetShell>
+              </div>
+            );
+          })()}
 
           {/* HABIT TRACKER */}
-          <div className="lg:col-span-3 editorial-panel p-5 sm:p-6 flex flex-col justify-between min-h-[250px]">
+          {(() => {
+            const cfg = visibleWidgets.find((w) => w.id === 'habit_tracker');
+            if (!cfg) return null;
+            return (
+              <div style={{ order: cfg.order }} className="contents">
+                <HomeWidgetShell {...widgetShellProps(cfg)}>
+          <div className="editorial-panel p-5 sm:p-6 flex flex-col justify-between min-h-[250px]">
             <div>
               <div className="flex items-center justify-between gap-2 mb-1">
                 <h2 className="font-editorial text-[23px] font-semibold text-[#292A24] leading-tight">
@@ -930,154 +1167,174 @@ export const HomePage: React.FC = () => {
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
+                </HomeWidgetShell>
+              </div>
+            );
+          })()}
         </div>
 
-        {/* ROW 1.5: EDITORIAL ILLUSTRATED HABITS SECTION (Matching Reference) */}
-        <section className="relative overflow-hidden rounded-[26px] border border-[#292A24]/14 bg-[#FBF5EA]/90 shadow-[0_8px_28px_rgba(72,54,34,0.06)] p-5 sm:p-7 space-y-5">
-          {/* Decorative hanging lemon branch corner accent */}
-          <img
-            src="/images/hero-lemons.jpg"
-            alt=""
-            aria-hidden="true"
-            className="hidden md:block absolute -top-3 right-28 w-28 h-auto mix-blend-multiply brightness-[1.08] contrast-[1.06] pointer-events-none select-none"
-          />
-
-          {/* Header */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-3">
-                <h2 className="font-editorial text-[34px] sm:text-[38px] font-bold leading-none text-[#292A24]">
-                  Habits
-                </h2>
-                <span className="hidden sm:inline-block w-16 h-[1px] bg-[#292A24]/25" />
-              </div>
-              <p className="font-script text-[19px] text-[#5E594D] mt-1 inline-flex items-center gap-1.5">
-                Small steps, big changes.
-                <Sprout className="w-4 h-4 text-[#54745A]" />
+        {/* ROW 1.5: WARM BOTANICAL ILLUSTRATED HABITS SECTION (Compact 4-Column) */}
+        {(() => {
+          const cfg = visibleWidgets.find((w) => w.id === 'habits_grid');
+          if (!cfg) return null;
+          return (
+            <div style={{ order: cfg.order }} className="contents">
+              <HomeWidgetShell {...widgetShellProps(cfg)}>
+        <section className="relative overflow-hidden rounded-[26px] border border-[#292A24]/12 bg-[#FAF6F0] shadow-[0_8px_28px_rgba(72,54,34,0.05)] p-5 sm:p-6 space-y-5">
+          {/* Header: Habits. + Clean Minimal Progress Pill + '+' */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="font-editorial text-[32px] sm:text-[36px] font-bold leading-none text-[#292A24]">
+                Habits<span className="text-[#C85A32]">.</span>
+              </h2>
+              <p className="font-script text-[19px] text-[#5E594D] mt-0.5 leading-snug">
+                Small steps, repeated quietly.
               </p>
             </div>
 
             <div className="flex items-center gap-2.5">
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#EFE0C9]/75 border border-[#292A24]/12 text-[13px] font-semibold text-[#292A24] tabular-nums">
-                <Flame className="w-4 h-4 text-[#C94F32] fill-[#E8B84C]/60" />
-                {stats.habitsCompletedToday} / {stats.habitsCount} completed
+              {/* Clean Minimal Editorial Progress Pill */}
+              <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#EFE5D3]/85 border border-[#292A24]/12 shadow-xs">
+                <Flame className="w-3.5 h-3.5 text-[#C85A32] fill-[#D9A441]/55 shrink-0" />
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px] font-semibold text-[#292A24] tabular-nums whitespace-nowrap">
+                    {stats.habitsCompletedToday} / {stats.habitsCount} kept today
+                  </span>
+                  <div className="hidden sm:block w-14 h-1.5 rounded-full bg-[#DDD1BC] overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{
+                        width: `${stats.habitsCount > 0 ? Math.round((stats.habitsCompletedToday / stats.habitsCount) * 100) : 0}%`,
+                      }}
+                      transition={{ duration: 0.5, ease: 'easeOut' }}
+                      className="h-full rounded-full bg-[#3C5541]"
+                    />
+                  </div>
+                </div>
               </div>
+
               <button
+                type="button"
                 onClick={() => setActiveRoute('habits')}
-                className="w-10 h-10 rounded-full border border-[#292A24]/16 bg-[#FBF5EA] flex items-center justify-center hover:bg-[#EAD7BC]/50 transition-colors shadow-sm"
-                title="Manage or add habits"
+                className="w-9 h-9 rounded-full border border-[#292A24]/14 bg-[#FFFDF9] text-[#292A24] flex items-center justify-center hover:border-[#C85A32]/50 hover:text-[#C85A32] transition-colors shadow-xs"
+                title="Add or manage habits"
+                aria-label="Add or manage habits"
               >
                 <Plus className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* 3-Column Editorial Illustrated Habit Cards */}
+          {/* Compact 4-Column Illustrated Botanical Habit Cards */}
           {activeHabits.length === 0 ? (
-            <div className="py-10 text-center rounded-[22px] bg-[#F3E8D6]/50 border border-dashed border-[#292A24]/15 space-y-2">
-              <Sprout className="w-7 h-7 text-[#54745A]/70 mx-auto" />
+            <div className="py-10 text-center rounded-2xl bg-[#FFFDF9] border border-dashed border-[#E6DDD0] space-y-2">
+              <Sprout className="w-7 h-7 text-[#6E7F5B]/75 mx-auto" />
               <p className="font-editorial text-xl text-[#292A24]">No habits planted yet.</p>
-              <p className="text-xs text-[#7E786B]">Add a daily ritual and watch your consistency grow here.</p>
+              <p className="font-script text-[20px] text-[#6E685C]">
+                Begin with one small daily ritual.
+              </p>
               <button
+                type="button"
                 onClick={() => setActiveRoute('habits')}
-                className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#3C5541] text-[#FBF5EA] text-xs font-medium hover:bg-[#2E4332]"
+                className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#3C5541] text-[#FFFDF9] text-xs font-medium hover:bg-[#2E4332] transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" /> Add your first habit
               </button>
             </div>
           ) : (
-            <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {activeHabits.slice(0, 3).map((habit, idx) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {activeHabits.map((habit, idx) => {
                 const doneToday = Boolean(habit.logs[todayISO]);
                 const weekChecks = weekDates.filter((d) => Boolean(habit.logs[toISODate(d)])).length;
                 const weekPct = Math.min(100, Math.round((weekChecks / 7) * 100));
                 const streakCount = Object.values(habit.logs).filter(Boolean).length;
-
                 const theme = getHabitArtwork(habit.title, habit.category, idx, true);
+                const burstKey = burstMap[habit.id] ?? null;
 
                 return (
                   <motion.button
                     key={habit.id}
-                    whileHover={{ y: -3 }}
+                    type="button"
+                    animate={burstKey ? { scale: [1, 1.022, 1] } : { scale: 1 }}
+                    whileHover={{ y: -2 }}
                     whileTap={{ scale: 0.985 }}
+                    transition={{ type: 'spring', stiffness: 360, damping: 24 }}
                     onClick={() => handleHomeHabitToggle(habit.id)}
                     style={{ backgroundColor: theme.bg }}
-                    className="relative overflow-hidden rounded-[22px] border border-[#292A24]/12 p-5 text-left flex flex-col justify-between gap-4 shadow-[0_3px_14px_rgba(72,54,34,0.05)] hover:shadow-[0_10px_24px_rgba(72,54,34,0.09)] transition-shadow"
+                    className="relative overflow-hidden rounded-2xl border border-[#292A24]/12 p-4 text-left flex flex-col justify-between gap-3 shadow-[0_3px_12px_rgba(72,54,34,0.05)] hover:shadow-[0_10px_24px_rgba(72,54,34,0.09)] transition-shadow"
                   >
+                    <XpBurstEffect triggerKey={burstKey} xpAmount={10} />
+
                     {/* Top row: status pill + flame streak */}
-                    <div className="flex items-center justify-between gap-2 w-full">
+                    <div className="relative z-10 flex items-center justify-between gap-2 w-full min-w-0">
                       <span
                         style={{ backgroundColor: theme.pillBg }}
-                        className="inline-flex items-center gap-1.5 pr-3 pl-1 py-1 rounded-full text-[11.5px] font-medium text-[#292A24]"
+                        className="inline-flex items-center gap-1.5 pr-2.5 pl-1 py-0.5 rounded-full text-[10.5px] font-medium text-[#292A24] whitespace-nowrap shrink-0"
                       >
                         <span
-                          style={{ backgroundColor: doneToday ? theme.badgeBg : 'rgba(255,255,255,0.7)' }}
+                          style={{ backgroundColor: doneToday ? theme.badgeBg : 'rgba(255,255,255,0.75)' }}
                           className={cn(
-                            'w-5 h-5 rounded-full flex items-center justify-center border border-[#292A24]/12',
+                            'w-4 h-4 rounded-full flex items-center justify-center border border-[#292A24]/12 shrink-0',
                             doneToday ? 'text-white' : 'text-transparent'
                           )}
                         >
-                          <Check className="w-3 h-3 stroke-[2.8]" />
+                          <Check className="w-2.5 h-2.5 stroke-[2.8]" />
                         </span>
                         {doneToday ? 'Completed today' : 'Tap to complete'}
                       </span>
 
-                      <span className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#292A24] tabular-nums">
-                        <Flame className="w-3.5 h-3.5 text-[#C94F32] fill-[#E8B84C]/65" />
+                      <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-[#292A24] tabular-nums whitespace-nowrap shrink-0">
+                        <Flame className="w-3 h-3 text-[#C85A32] fill-[#D9A441]/60 shrink-0" />
                         {streakCount} {streakCount === 1 ? 'day' : 'days'}
                       </span>
                     </div>
 
-                    {/* Middle row: Serif title, fraction, italic note + Arched Illustration */}
-                    <div className="flex items-center justify-between gap-3 w-full">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <h3 className="font-editorial text-[22px] font-bold leading-tight text-[#292A24] truncate">
+                    {/* Middle row: Title + Fraction + Caveat note | Full-color Arched Illustration */}
+                    <div className="relative z-10 flex items-center justify-between gap-2.5 w-full min-w-0">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <h3 className="font-editorial text-[20px] font-bold leading-tight text-[#292A24] truncate">
                           {habit.title}
                         </h3>
-                        <p className="font-editorial text-[24px] font-bold text-[#292A24] leading-none tabular-nums">
-                          {weekChecks} <span className="text-[16px] font-normal text-[#5E594D]">/ 7 days</span>
+                        <p className="font-editorial text-[21px] font-bold text-[#292A24] leading-tight tabular-nums">
+                          {weekChecks} <span className="text-[13px] font-normal text-[#5E594D]">/ 7 days</span>
                         </p>
-                        <p className="font-script text-[17px] text-[#5E594D] pt-0.5">
+                        <p className="font-script text-[16px] text-[#5E594D] leading-snug truncate">
                           {xpPopId === habit.id
-                            ? '+15 XP earned!'
+                            ? '+10 XP earned!'
                             : doneToday
                             ? 'Great going!'
-                            : 'Almost at your daily goal!'}
+                            : 'Ready?'}
                         </p>
-                        <svg width="56" height="6" viewBox="0 0 56 6" style={{ color: theme.lineColor }} className="opacity-70">
-                          <path d="M1 4.5 Q26 1, 55 4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-                        </svg>
                       </div>
 
-                      {/* Arched editorial artwork frame — zoomed crisply so subject pops clearly */}
                       <div
                         style={{ backgroundColor: theme.archBg }}
-                        className="w-[116px] h-[114px] shrink-0 rounded-t-[58px] rounded-b-[16px] overflow-hidden relative"
+                        className="w-[84px] h-[84px] shrink-0 rounded-t-[42px] rounded-b-[14px] overflow-hidden relative"
                       >
                         <img
                           src={theme.art}
                           alt={theme.alt}
                           loading="lazy"
-                          className="w-full h-full object-cover scale-[1.5] mix-blend-multiply contrast-[1.05]"
+                          className="w-full h-full object-cover scale-[1.5] mix-blend-multiply contrast-[1.06]"
                         />
                       </div>
                     </div>
 
-                    {/* Bottom progress bar + % */}
-                    <div className="flex items-center gap-3 w-full pt-1">
+                    {/* Bottom aligned progress bar + % */}
+                    <div className="relative z-10 flex items-center gap-2.5 w-full pt-0.5">
                       <div
                         style={{ backgroundColor: theme.barTrack }}
-                        className="flex-1 h-2.5 rounded-full overflow-hidden"
+                        className="flex-1 h-2 rounded-full overflow-hidden"
                       >
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${weekPct}%` }}
-                          transition={{ duration: 0.65, ease: 'easeOut' }}
+                          transition={{ duration: 0.5, ease: 'easeOut' }}
                           style={{ backgroundColor: theme.barFill }}
                           className="h-full rounded-full"
                         />
                       </div>
-                      <span className="text-[12.5px] font-semibold text-[#292A24] tabular-nums w-9 text-right">
+                      <span className="text-[11.5px] font-semibold text-[#292A24] tabular-nums w-8 text-right shrink-0">
                         {weekPct}%
                       </span>
                     </div>
@@ -1088,13 +1345,13 @@ export const HomePage: React.FC = () => {
           )}
 
           {/* Bottom Summary Ribbon */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 rounded-[18px] bg-[#F5EDE0]/85 border border-[#292A24]/12">
-            <div className="flex items-center gap-4 flex-1 min-w-[220px]">
-              <div className="flex-1 max-w-[260px]">
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3 rounded-2xl bg-[#F3ECE0]/80 border border-[#292A24]/10">
+            <div className="flex items-center gap-4 flex-1 min-w-[200px]">
+              <div className="flex-1 max-w-[240px]">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5E594D] mb-1.5">
                   Your Weekly Consistency
                 </p>
-                <div className="h-2.5 rounded-full bg-[#E3D7C3] overflow-hidden">
+                <div className="h-2 rounded-full bg-[#E3D7C3] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${stats.habitWeeklyCompletionPct}%` }}
@@ -1103,34 +1360,41 @@ export const HomePage: React.FC = () => {
                   />
                 </div>
               </div>
-              <span className="font-editorial text-[26px] font-bold text-[#292A24] tabular-nums">
+              <span className="font-editorial text-[24px] font-bold text-[#292A24] tabular-nums">
                 {stats.habitWeeklyCompletionPct}%
               </span>
             </div>
 
-            <span className="hidden lg:block h-8 w-[1px] bg-[#292A24]/14" />
-
             <div className="flex items-center gap-4 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Flower2 className="w-5 h-5 text-[#E8B84C]" />
-                <span className="font-script text-[20px] text-[#292A24]">
-                  {xpPopId ? 'Great job! +15 XP' : 'Every small step counts.'}
-                </span>
-              </div>
+              <span className="inline-flex items-center gap-2 font-script text-[20px] text-[#292A24]">
+                <Flower2 className="w-4 h-4 text-[#D9A441]" />
+                {xpPopId ? 'Great job! +10 XP' : 'Every small step counts.'}
+              </span>
               <button
+                type="button"
                 onClick={() => setActiveRoute('habits')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#3C5541] text-[#FBF5EA] text-xs font-medium hover:bg-[#2E4332] transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#3C5541] text-[#FFFDF9] text-xs font-medium hover:bg-[#2E4332] transition-colors"
               >
-                {activeHabits.length > 3 ? `View all ${activeHabits.length} habits` : 'View Insights'} <ArrowRight className="w-3.5 h-3.5" />
+                View all {activeHabits.length} habits <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         </section>
+              </HomeWidgetShell>
+            </div>
+          );
+        })()}
 
         {/* ROW 2: Your Progress | Upcoming Events | A Moment for You */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="contents">
           {/* YOUR PROGRESS */}
-          <div className="lg:col-span-3 editorial-panel p-5 sm:p-6 flex flex-col justify-between min-h-[210px]">
+          {(() => {
+            const cfg = visibleWidgets.find((w) => w.id === 'your_progress');
+            if (!cfg) return null;
+            return (
+              <div style={{ order: cfg.order }} className="contents">
+                <HomeWidgetShell {...widgetShellProps(cfg)}>
+          <div className="editorial-panel p-5 sm:p-6 flex flex-col justify-between min-h-[210px]">
             <h2 className="font-editorial text-[22px] font-semibold text-[#292A24] leading-tight mb-4">
               Your Progress
             </h2>
@@ -1209,23 +1473,34 @@ export const HomePage: React.FC = () => {
               </div>
             </div>
           </div>
+                </HomeWidgetShell>
+              </div>
+            );
+          })()}
 
           {/* UPCOMING EVENTS */}
-          <div className="lg:col-span-5 editorial-panel p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between min-h-[210px]">
-            <div className="relative z-10 max-w-[76%]">
+          {(() => {
+            const cfg = visibleWidgets.find((w) => w.id === 'upcoming_events');
+            if (!cfg) return null;
+            return (
+              <div style={{ order: cfg.order }} className="contents">
+                <HomeWidgetShell {...widgetShellProps(cfg)}>
+          <div className="editorial-panel p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between min-h-[210px]">
+            <div className="relative z-10">
+              {/* Full-width header so 'View All →' aligns cleanly at far right edge */}
               <div className="flex items-center justify-between gap-2 mb-4">
                 <h2 className="font-editorial text-[22px] font-semibold text-[#292A24] leading-tight">
                   Upcoming Events
                 </h2>
                 <button
                   onClick={() => setActiveRoute('calendar')}
-                  className="text-[12px] font-medium text-[#5E594D] hover:text-[#C94F32] inline-flex items-center gap-1"
+                  className="text-[12px] font-medium text-[#5E594D] hover:text-[#C94F32] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
                 >
                   View All <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
 
-              <div className="space-y-3.5">
+              <div className="space-y-3.5 max-w-[76%]">
                 {upcomingEvents.length === 0 ? (
                   <p className="text-sm text-[#7E786B]">No upcoming events scheduled.</p>
                 ) : (
@@ -1262,19 +1537,33 @@ export const HomePage: React.FC = () => {
 
             {/* Terracotta poppy botanical illustration */}
             <div
-              className="hidden sm:block absolute -right-2 -bottom-2 w-[140px] h-[140px] pointer-events-none select-none"
+              className="hidden sm:block absolute -right-2 -bottom-2 w-[138px] h-[138px] pointer-events-none select-none mix-blend-multiply"
+              style={{
+                maskImage: 'radial-gradient(ellipse 85% 85% at 60% 60%, black 50%, transparent 100%)',
+                WebkitMaskImage: 'radial-gradient(ellipse 85% 85% at 60% 60%, black 50%, transparent 100%)',
+              }}
               aria-hidden="true"
             >
               <img
                 src="/images/events-poppy.jpg"
                 alt=""
-                className="w-full h-full object-contain blend-multiply"
+                className="w-full h-full object-contain brightness-[1.06] contrast-[1.08]"
               />
             </div>
           </div>
+                </HomeWidgetShell>
+              </div>
+            );
+          })()}
 
           {/* A MOMENT FOR YOU */}
-          <div className="lg:col-span-4 editorial-panel-warm p-5 sm:p-6 relative overflow-hidden flex items-center justify-between gap-4 min-h-[210px]">
+          {(() => {
+            const cfg = visibleWidgets.find((w) => w.id === 'moment_for_you');
+            if (!cfg) return null;
+            return (
+              <div style={{ order: cfg.order }} className="contents">
+                <HomeWidgetShell {...widgetShellProps(cfg)}>
+          <div className="editorial-panel-warm p-5 sm:p-6 relative overflow-hidden flex items-center justify-between gap-4 min-h-[210px]">
             <div className="flex flex-col justify-between h-full flex-1 min-w-0 z-10">
               <div>
                 <div className="flex items-center gap-2 mb-3">
@@ -1318,16 +1607,71 @@ export const HomePage: React.FC = () => {
               />
             </div>
           </div>
+                </HomeWidgetShell>
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* Optional & Private Cycle Care Widget */}
+        {(() => {
+          const cfg = visibleWidgets.find((w) => w.id === 'cycle_care');
+          if (!cfg || !state.cycleSettings.enabled) return null;
+          return (
+            <div style={{ order: cfg.order }} className="contents">
+              <HomeWidgetShell {...widgetShellProps(cfg)}>
+                <CycleCareCard variant="compact" />
+              </HomeWidgetShell>
+            </div>
+          );
+        })()}
+
+        {/* Consistency Heatmap Widget */}
+        {(() => {
+          const cfg = visibleWidgets.find((w) => w.id === 'consistency_heatmap');
+          if (!cfg) return null;
+          return (
+            <HomeWidgetShell key={cfg.id} {...widgetShellProps(cfg)}>
+              <ConsistencyHeatmapWidget colSpan={cfg.colSpan} />
+            </HomeWidgetShell>
+          );
+        })()}
+
+        {/* Breathe Mini-Widget */}
+        {(() => {
+          const cfg = visibleWidgets.find((w) => w.id === 'breathe_widget');
+          if (!cfg) return null;
+          return (
+            <HomeWidgetShell key={cfg.id} {...widgetShellProps(cfg)}>
+              <BreatheMiniWidget isEditing={isEditingLayout} />
+            </HomeWidgetShell>
+          );
+        })()}
+
+        {/* Water & Hydration Mini-Widget */}
+        {(() => {
+          const cfg = visibleWidgets.find((w) => w.id === 'water_widget');
+          if (!cfg) return null;
+          return (
+            <HomeWidgetShell key={cfg.id} {...widgetShellProps(cfg)}>
+              <WaterMiniWidget />
+            </HomeWidgetShell>
+          );
+        })()}
+
+        {/* Mini Library Shelf Widget */}
+        {(() => {
+          const cfg = visibleWidgets.find((w) => w.id === 'mini_library');
+          if (!cfg) return null;
+          return (
+            <HomeWidgetShell key={cfg.id} {...widgetShellProps(cfg)}>
+              <MiniLibraryWidget />
+            </HomeWidgetShell>
+          );
+        })()}
         </div>
 
         {/* ROW 3: Quick Capture + Streak & Level */}
-        {/* Optional & Private Cycle Care (rendered ONLY when explicitly enabled in Settings) */}
-        {state.cycleSettings.enabled && (
-          <div className="pt-1">
-            <CycleCareCard variant="compact" />
-          </div>
-        )}
-
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center pt-1">
           <div className="lg:col-span-8 relative">
             <form

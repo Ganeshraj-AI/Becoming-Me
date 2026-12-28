@@ -6,6 +6,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { MobileNav } from './components/layout/MobileNav';
 import { ToastContainer } from './components/ui/Toast';
 import { AuthPage } from './pages/AuthPage';
+import { LandingPage } from './pages/LandingPage';
 import { HomePage } from './pages/HomePage';
 import { CalendarPage } from './pages/CalendarPage';
 import { TasksPage } from './pages/TasksPage';
@@ -99,11 +100,11 @@ const AppShell: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F8F0E2] text-[#292A24]">
+    <div className="h-screen overflow-hidden flex flex-col lg:flex-row bg-[#F8F0E2] text-[#292A24]">
       <Sidebar
         activeRoute={activeRoute}
         onNavigate={setActiveRoute}
-        className="hidden lg:flex sticky top-0 h-screen"
+        className="hidden lg:flex shrink-0 h-screen"
       />
       <MobileNav
         open={mobileMenuOpen}
@@ -112,7 +113,7 @@ const AppShell: React.FC = () => {
         onNavigate={setActiveRoute}
         initials={state.profile.initials}
       />
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeRoute}
@@ -120,7 +121,7 @@ const AppShell: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.18, ease: 'easeOut' }}
-            className="min-h-screen"
+            className="min-h-full"
           >
             {renderPage()}
           </motion.div>
@@ -133,6 +134,10 @@ const AppShell: React.FC = () => {
 
 const ProtectedGate: React.FC = () => {
   const { user, loading } = useAuth();
+  const [showAuth, setShowAuth] = useState(false);
+  const [forceLanding, setForceLanding] = useState(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === 'landing'
+  );
 
   if (loading) {
     return (
@@ -145,8 +150,33 @@ const ProtectedGate: React.FC = () => {
     );
   }
 
+  if (forceLanding) {
+    return (
+      <LandingPage
+        onSignIn={() => {
+          setForceLanding(false);
+          if (!user) setShowAuth(true);
+        }}
+      />
+    );
+  }
+
   if (!user) {
-    return <AuthPage />;
+    if (showAuth) {
+      return (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowAuth(false)}
+            className="fixed top-4 left-4 z-50 px-3.5 py-1.5 rounded-full bg-[#FBF5EA]/95 border border-[#292A24]/15 text-xs font-medium text-[#292A24] hover:bg-[#EFE0C9] shadow-sm transition-colors"
+          >
+            ← Back to becoming me.
+          </button>
+          <AuthPage />
+        </div>
+      );
+    }
+    return <LandingPage onSignIn={() => setShowAuth(true)} />;
   }
 
   return (
