@@ -7,6 +7,7 @@ import { MobileNav } from './components/layout/MobileNav';
 import { ToastContainer } from './components/ui/Toast';
 import { AuthPage } from './pages/AuthPage';
 import { LandingPage } from './pages/LandingPage';
+import { ProtectedRoute } from './components/ProtectedRoute';
 import { HomePage } from './pages/HomePage';
 import { CalendarPage } from './pages/CalendarPage';
 import { TasksPage } from './pages/TasksPage';
@@ -168,11 +169,18 @@ const ProtectedGate: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowAuth(false)}
-            className="fixed top-4 left-4 z-50 px-3.5 py-1.5 rounded-full bg-[#FBF5EA]/95 border border-[#292A24]/15 text-xs font-medium text-[#292A24] hover:bg-[#EFE0C9] shadow-sm transition-colors"
+            className="fixed top-4 left-4 z-50 px-3.5 py-1.5 rounded-full bg-[#FFFDF9]/95 border border-[#1B2238]/20 text-xs font-medium text-[#1B2238] hover:bg-[#F4ECE0] shadow-sm transition-colors cursor-pointer"
           >
             ← Back to becoming me.
           </button>
-          <AuthPage />
+          <AuthPage
+            onBackToPricing={() => {
+              setShowAuth(false);
+              window.setTimeout(() => {
+                document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
+              }, 80);
+            }}
+          />
         </div>
       );
     }
@@ -180,9 +188,18 @@ const ProtectedGate: React.FC = () => {
   }
 
   return (
-    <AppProvider key={user.id} userId={user.id} userEmail={user.email}>
-      <AppShell />
-    </AppProvider>
+    <ProtectedRoute
+      onGoToPricing={() => {
+        setForceLanding(true);
+        window.setTimeout(() => {
+          document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
+        }, 80);
+      }}
+    >
+      <AppProvider key={user.id} userId={user.id} userEmail={user.email}>
+        <AppShell />
+      </AppProvider>
+    </ProtectedRoute>
   );
 };
 

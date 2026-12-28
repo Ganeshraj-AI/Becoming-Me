@@ -1,15 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
-import { isSupabaseConfigured, supabase } from '../services/supabase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import type { UserProfile } from '../types/auth';
 
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
+  profile: UserProfile | null;
+  hasAccess: boolean;
   loading: boolean;
   isConfigured: boolean;
-  signUp: (email: string, password: string, firstName: string) => Promise<{ error: string | null; needsVerification: boolean }>;
+  signUp: (email: string, password: string, fullName: string) => Promise<{ error: string | null; needsVerification: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
+  signUpWithEmail: (email: string, password: string, fullName: string) => Promise<{ error: string | null; needsVerification: boolean }>;
+  signInWithEmail: (email: string, password: string) => Promise<{ error: string | null }>;
+  signInWithGoogle: () => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
+  refreshProfile: () => Promise<UserProfile | null>;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
 }
 
@@ -17,7 +24,35 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+
+  const fetchProfile = useCallback(async (userId: string): Promise<UserProfile | null> => {
+    if (!supabase) return null;
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select(
+          'id, email, full_name, has_purchased, plan_type, purchase_status, amount_paid, coupon_used, razorpay_payment_id, razorpay_order_id, purchased_at, created_at, updated_at'
+        )
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (error) {
+        console.warn('[AuthContext] Could not fetch profile:', error.message);
+        setProfile(null);
+        return null;
+      }
+
+      const typedProfile = (data as UserProfile | null) ?? null;
+      setProfile(typedProfile);
+      return typedProfile;
+    } catch (err) {
+      console.warn('[AuthContext] Unexpected error fetching profile:', err);
+      setProfile(null);
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
@@ -25,15 +60,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
-    supabase.auth.getSession().then(({ data }) => {
+    let active = true;
+
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!active) return;
       setSession(data.session);
-      setLoading(false);
+      if (data.session?.user?.id) {
+        await fetchProfile(data.session.user.id);
+      } else {
+        setProfile(null);
+      }
+      if (active) setLoading(false);
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
-      if (!nextSession) {
-        // Ensure zero stale local cache lingers after logout
+      if (nextSession?.user?.id) {
+        void fetchProfile(nextSession.user.id);
+      } else {
+        setProfile(null);
         try {
           localStorage.removeItem('soleil_planner_state_v1');
         } catch {
@@ -43,27 +88,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     return () => {
+      active = false;
       listener.subscription.unsubscribe();
     };
-  }, []);
+  }, [fetchProfile]);
 
-  const signUp = useCallback(async (email: string, password: string, firstName: string) => {
+  const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
+    const userId = session?.user?.id;
+    if (!userId) return null;
+    return fetchProfile(userId);
+  }, [fetchProfile, session?.user?.id]);
+
+  const signUpWithEmail = useCallback(async (email: string, password: string, fullName: string) => {
     if (!supabase) return { error: 'Supabase is not configured.', needsVerification: false };
+    const cleanName = fullName.trim() || 'Friend';
+    const firstName = cleanName.split(/\s+/)[0] || 'Friend';
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: email.trim(),
       password,
       options: {
         emailRedirectTo: window.location.origin,
-        data: { first_name: firstName.trim() || 'Friend' },
+        data: {
+          full_name: cleanName,
+          first_name: firstName,
+        },
       },
     });
     if (error) return { error: error.message, needsVerification: false };
+    if (data.session?.user?.id) {
+      await fetchProfile(data.session.user.id);
+    }
     return { error: null, needsVerification: !data.session };
-  }, []);
+  }, [fetchProfile]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
     if (!supabase) return { error: 'Supabase is not configured.' };
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) return { error: error.message };
+    if (data.user?.id) {
+      await fetchProfile(data.user.id);
+    }
+    return { error: null };
+  }, [fetchProfile]);
+
+  const signInWithGoogle = useCallback(async () => {
+    if (!supabase) return { error: 'Supabase is not configured.' };
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
     return { error: error ? error.message : null };
   }, []);
 
@@ -75,26 +153,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // ignore
     }
     setSession(null);
+    setProfile(null);
   }, []);
 
   const resetPassword = useCallback(async (email: string) => {
     if (!supabase) return { error: 'Supabase is not configured.' };
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       redirectTo: window.location.origin,
     });
     return { error: error ? error.message : null };
   }, []);
+
+  const hasAccess = Boolean(
+    profile?.has_purchased && profile?.purchase_status === 'paid'
+  );
 
   return (
     <AuthContext.Provider
       value={{
         session,
         user: session?.user ?? null,
+        profile,
+        hasAccess,
         loading,
         isConfigured: isSupabaseConfigured,
-        signUp,
-        signIn,
+        signUp: signUpWithEmail,
+        signIn: signInWithEmail,
+        signUpWithEmail,
+        signInWithEmail,
+        signInWithGoogle,
         signOut,
+        refreshProfile,
         resetPassword,
       }}
     >

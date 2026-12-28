@@ -51,6 +51,17 @@ export const WellnessPage: React.FC = () => {
   const [waterGoalGlasses, setWaterGoalGlasses] = useState(8);
   const [glassSizeMl, setGlassSizeMl] = useState(250);
   const [isPouring, setIsPouring] = useState(false);
+  const [pourCount, setPourCount] = useState(0);
+  const [showMilestoneXp, setShowMilestoneXp] = useState(false);
+  const pourTimerRef = useRef<number | null>(null);
+  const milestoneTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pourTimerRef.current) window.clearTimeout(pourTimerRef.current);
+      if (milestoneTimerRef.current) window.clearTimeout(milestoneTimerRef.current);
+    };
+  }, []);
 
   const todayWaterLogs = useMemo(
     () => state.waterLogs.filter((w) => w.date === today),
@@ -59,15 +70,34 @@ export const WellnessPage: React.FC = () => {
   const todayWaterTotal = todayWaterLogs.reduce((s, w) => s + w.amountMl, 0);
   const glassesDrunk = Math.round(todayWaterTotal / Math.max(1, glassSizeMl));
   const waterPct = Math.min(100, Math.round((todayWaterTotal / Math.max(1, waterGoalGlasses * glassSizeMl)) * 100));
+  const waterGoalMet = glassesDrunk >= waterGoalGlasses;
 
-  // Tapered glass cavity y range: 86 (top rim) -> 222 (bottom) => 136px
+  // Tapered glass cavity y range: 88 (top rim) -> 222 (bottom) => 134px (capped at 100%)
   const fillHeight = (waterPct / 100) * 134;
   const surfaceY = 222 - fillHeight;
 
   const handlePourGlass = () => {
+    const nextTotal = todayWaterTotal + glassSizeMl;
+    const nextGlasses = Math.round(nextTotal / Math.max(1, glassSizeMl));
+
     setIsPouring(true);
+    setPourCount((c) => c + 1);
     addWaterLog(glassSizeMl);
-    window.setTimeout(() => setIsPouring(false), 1100);
+
+    if (pourTimerRef.current) window.clearTimeout(pourTimerRef.current);
+    pourTimerRef.current = window.setTimeout(() => setIsPouring(false), 850);
+
+    if (nextGlasses === waterGoalGlasses) {
+      setShowMilestoneXp(true);
+      if (milestoneTimerRef.current) window.clearTimeout(milestoneTimerRef.current);
+      milestoneTimerRef.current = window.setTimeout(() => setShowMilestoneXp(false), 1600);
+    }
+  };
+
+  const handleUndoGlass = () => {
+    const latest = todayWaterLogs[0];
+    if (!latest) return;
+    deleteWaterLog(latest.id);
   };
 
   // ===========================================================================
@@ -226,119 +256,153 @@ export const WellnessPage: React.FC = () => {
             1. WATER CARD — Pouring Pitcher & Ice Cubes
         ------------------------------------------------------------------ */}
         <div className="flex flex-col space-y-3">
-          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#EAF4FC] to-[#DCECF9] border border-[#292A24]/8 shadow-[0_8px_28px_rgba(45,94,138,0.08)] p-6 flex flex-col justify-between min-h-[420px] flex-1">
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#FAF8F4] via-[#F2F6F7] to-[#E7EFF2] border border-[#DCE5E8] shadow-[0_8px_28px_rgba(36,59,74,0.06)] p-6 flex flex-col justify-between min-h-[420px] flex-1">
             {/* Top-left serif readout */}
             <div className="flex items-start justify-between">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#2E5D88]/80 mb-1">
+                <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#3A6073]/75 mb-1">
                   <Droplets className="w-3 h-3" /> Hydration
                 </div>
-                <div className="font-editorial text-[#1D4870] leading-none">
+                <div className="font-editorial text-[#243B4A] leading-none">
                   <span className="text-[42px] font-bold tabular-nums">{glassesDrunk}</span>
-                  <span className="text-[22px] font-medium opacity-85 ml-1.5">of {waterGoalGlasses}</span>
+                  <span className="text-[22px] font-medium opacity-75 ml-1.5">of {waterGoalGlasses}</span>
                 </div>
+                {waterGoalMet && (
+                  <p className="font-script text-[18px] text-[#3A6073] leading-snug mt-1">
+                    Goal reached — well hydrated.
+                  </p>
+                )}
               </div>
               <div className="flex flex-col items-end gap-1">
-                <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/75 text-[#2E5D88] tabular-nums">
+                <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/80 border border-[#DCE5E8] text-[#3A6073] tabular-nums">
                   {todayWaterTotal} ml
                 </span>
-                <span className="text-[10.5px] font-medium text-[#2E5D88]/75 tabular-nums">
+                <span className="text-[10.5px] font-medium text-[#3A6073]/70 tabular-nums">
                   {waterPct}% of goal
                 </span>
               </div>
             </div>
 
             {/* Illustrated Pitcher + Tapered Glass + Pour Stream + Ice Cubes */}
-            <div className="flex items-center justify-center my-2">
-              <svg viewBox="0 0 260 246" className="w-[248px] h-[234px] select-none">
+            <div className="relative flex items-center justify-center my-2">
+              <AnimatePresence>
+                {showMilestoneXp && (
+                  <motion.span
+                    key="milestone-xp"
+                    initial={{ opacity: 0, y: 8, scale: 0.92 }}
+                    animate={{ opacity: 1, y: -18, scale: 1 }}
+                    exit={{ opacity: 0, y: -32 }}
+                    transition={{ duration: 1.4, ease: 'easeOut' }}
+                    className="pointer-events-none absolute right-5 top-1/2 font-script text-[26px] font-semibold text-[#3A6073] select-none drop-shadow-[0_1px_2px_rgba(255,255,255,0.8)]"
+                  >
+                    +5 XP
+                  </motion.span>
+                )}
+              </AnimatePresence>
+
+              <svg viewBox="0 0 260 246" className="w-[248px] h-[234px] select-none overflow-visible">
                 <defs>
                   <clipPath id="pour-glass-clip">
                     <path d="M68 88 L178 88 L161 214 Q160 222 150 222 L96 222 Q86 222 85 214 Z" />
                   </clipPath>
                   <linearGradient id="pour-water-fill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#89BCE8" />
-                    <stop offset="100%" stopColor="#4A86BC" />
+                    <stop offset="0%" stopColor="#9AC3CF" />
+                    <stop offset="100%" stopColor="#568396" />
+                  </linearGradient>
+                  <linearGradient id="pour-stream-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#B8D8E2" stopOpacity="0.9" />
+                    <stop offset="100%" stopColor="#6C99AB" stopOpacity="0.72" />
                   </linearGradient>
                 </defs>
 
                 {/* Tabletop shadow */}
-                <ellipse cx="123" cy="227" rx="56" ry="7" fill="#4A86BC" opacity="0.16" />
+                <ellipse cx="123" cy="227" rx="56" ry="7" fill="#3A6073" opacity="0.12" />
 
                 {/* Tilted Glass Pitcher */}
                 <motion.g
                   animate={{ rotate: isPouring ? -22 : -4 }}
-                  transition={{ type: 'spring', stiffness: 180, damping: 16 }}
-                  style={{ originX: '188px', originY: '66px' }}
+                  transition={{ type: 'spring', stiffness: 170, damping: 16 }}
+                  style={{ originX: '186px', originY: '64px' }}
                 >
                   {/* Pitcher handle */}
                   <path
                     d="M192 26 C214 6, 232 24, 214 48"
                     fill="none"
-                    stroke="#7FA8CC"
-                    strokeWidth="4.5"
+                    stroke="#8EAAB7"
+                    strokeWidth="4.2"
                     strokeLinecap="round"
                   />
                   {/* Pitcher body */}
                   <path
                     d="M168 48 L194 18 L224 44 L214 70 Q206 82 186 78 L162 70 Q158 60 168 48 Z"
-                    fill="rgba(255,255,255,0.65)"
-                    stroke="#7FA8CC"
+                    fill="rgba(255,255,255,0.72)"
+                    stroke="#8EAAB7"
                     strokeWidth="2"
                   />
                   {/* Water inside pitcher */}
                   <path
                     d="M168 58 L216 58 L212 69 Q204 79 186 75 L164 68 Z"
-                    fill="#78B1E0"
-                    opacity="0.88"
+                    fill="#8CB8C7"
+                    opacity="0.86"
                   />
                   {/* Highlight */}
-                  <path d="M195 66 Q204 68 209 62" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" opacity="0.85" />
+                  <path d="M195 66 Q204 68 209 62" fill="none" stroke="white" strokeWidth="2.4" strokeLinecap="round" opacity="0.85" />
                 </motion.g>
 
-                {/* Animated Pouring Water Stream */}
+                {/* Animated Pouring Water Stream (opacity + scaleY top-to-bottom) */}
                 <AnimatePresence>
                   {isPouring && (
-                    <motion.path
-                      key="stream"
-                      initial={{ opacity: 0, pathLength: 0 }}
-                      animate={{ opacity: 1, pathLength: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.25 }}
-                      d={`M162 62 Q132 104, 126 ${Math.max(104, surfaceY + 8)}`}
-                      fill="none"
-                      stroke="#7BB2E0"
-                      strokeWidth="9"
-                      strokeLinecap="round"
-                    />
+                    <motion.g
+                      key={`stream-${pourCount}`}
+                      initial={{ opacity: 0, scaleY: 0 }}
+                      animate={{ opacity: [0, 0.92, 0.88, 0], scaleY: [0, 1, 1, 0.15] }}
+                      exit={{ opacity: 0, scaleY: 0 }}
+                      transition={{ duration: 0.82, times: [0, 0.22, 0.72, 1], ease: 'easeInOut' }}
+                      style={{ transformOrigin: 'top', transformBox: 'fill-box' }}
+                    >
+                      <path
+                        d={`M156 60 Q130 96, 126 ${Math.max(92, surfaceY + 6)}`}
+                        fill="none"
+                        stroke="url(#pour-stream-grad)"
+                        strokeWidth="8.5"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d={`M155 60 Q131 96, 127 ${Math.max(92, surfaceY + 5)}`}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.6)"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      />
+                    </motion.g>
                   )}
                 </AnimatePresence>
 
                 {/* Tapered Glass Back */}
                 <path
                   d="M68 88 L178 88 L161 214 Q160 222 150 222 L96 222 Q86 222 85 214 Z"
-                  fill="rgba(255,255,255,0.45)"
+                  fill="rgba(255,255,255,0.52)"
                 />
 
                 {/* Water Inside Glass */}
                 <g clipPath="url(#pour-glass-clip)">
-                  <motion.g
-                    initial={false}
-                    animate={{ y: surfaceY }}
-                    transition={{ type: 'spring', stiffness: 75, damping: 16 }}
+                  <g
+                    className="transition-all duration-700 ease-out"
+                    style={{ transform: `translateY(${surfaceY}px)` }}
                   >
-                    {/* Back wave */}
+                    {/* Back sine wave */}
                     <motion.path
-                      animate={{ x: [0, -28, 0] }}
-                      transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
-                      d="M40 2 Q72 -7, 106 2 T174 2 T230 2 L230 160 L40 160 Z"
-                      fill="#9BC7EC"
-                      opacity="0.65"
+                      animate={{ x: [0, -34, 0] }}
+                      transition={{ duration: 6.4, repeat: Infinity, ease: 'easeInOut' }}
+                      d="M10 1 Q44 -8, 78 1 T146 1 T214 1 T282 1 L282 164 L10 164 Z"
+                      fill="#B6D6DF"
+                      opacity="0.68"
                     />
-                    {/* Front main wave */}
+                    {/* Front main sine wave */}
                     <motion.path
-                      animate={{ x: [-22, 10, -22] }}
-                      transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
-                      d="M40 6 Q76 13, 112 6 T182 6 T230 6 L230 160 L40 160 Z"
+                      animate={{ x: [-28, 6, -28] }}
+                      transition={{ duration: 5.2, repeat: Infinity, ease: 'easeInOut' }}
+                      d="M10 5 Q44 12, 78 5 T146 5 T214 5 T282 5 L282 164 L10 164 Z"
                       fill="url(#pour-water-fill)"
                     />
 
@@ -348,45 +412,92 @@ export const WellnessPage: React.FC = () => {
                         <motion.rect
                           x="90" y="-4" width="22" height="22" rx="6"
                           transform="rotate(-12 101 7)"
-                          fill="rgba(255,255,255,0.52)" stroke="white" strokeWidth="1.5"
-                          animate={{ y: [0, 3, 0] }}
-                          transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
+                          fill="rgba(255,255,255,0.58)" stroke="rgba(255,255,255,0.9)" strokeWidth="1.4"
+                          animate={{ y: isPouring ? [0, 4.5, -1, 0] : [0, 2.5, 0] }}
+                          transition={{ duration: isPouring ? 0.75 : 3.4, repeat: isPouring ? 0 : Infinity, ease: 'easeInOut' }}
                         />
                         <motion.rect
                           x="114" y="-1" width="22" height="22" rx="6"
                           transform="rotate(9 125 10)"
-                          fill="rgba(255,255,255,0.48)" stroke="white" strokeWidth="1.5"
-                          animate={{ y: [2, -2, 2] }}
-                          transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut' }}
+                          fill="rgba(255,255,255,0.54)" stroke="rgba(255,255,255,0.88)" strokeWidth="1.4"
+                          animate={{ y: isPouring ? [0, 5, -1.5, 0] : [2, -2, 2] }}
+                          transition={{ duration: isPouring ? 0.8 : 4.0, repeat: isPouring ? 0 : Infinity, ease: 'easeInOut' }}
                         />
                         <motion.rect
                           x="138" y="-3" width="20" height="20" rx="5"
                           transform="rotate(18 148 7)"
-                          fill="rgba(255,255,255,0.45)" stroke="white" strokeWidth="1.5"
-                          animate={{ y: [-1, 3, -1] }}
-                          transition={{ duration: 2.9, repeat: Infinity, ease: 'easeInOut' }}
+                          fill="rgba(255,255,255,0.5)" stroke="rgba(255,255,255,0.86)" strokeWidth="1.4"
+                          animate={{ y: isPouring ? [0, 3.5, -1, 0] : [-1, 2.5, -1] }}
+                          transition={{ duration: isPouring ? 0.72 : 3.0, repeat: isPouring ? 0 : Infinity, ease: 'easeInOut' }}
                         />
                       </>
                     )}
 
-                    {/* Rising Bubbles */}
+                    {/* Expanding Splash Ripple on pour impact */}
+                    <AnimatePresence>
+                      {isPouring && (
+                        <motion.ellipse
+                          key={`ripple-${pourCount}`}
+                          cx="126"
+                          cy="5"
+                          rx="10"
+                          ry="3"
+                          fill="none"
+                          stroke="rgba(255,255,255,0.85)"
+                          strokeWidth="1.8"
+                          initial={{ opacity: 0, scale: 0.4 }}
+                          animate={{ opacity: [0, 0.9, 0], scale: [0.4, 2.3, 3.1] }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.75, delay: 0.14, ease: 'easeOut' }}
+                          style={{ transformOrigin: 'center', transformBox: 'fill-box' }}
+                        />
+                      )}
+                    </AnimatePresence>
+
+                    {/* Pour-triggered Rising Bubbles (4 tiny translucent bubbles) */}
+                    <AnimatePresence>
+                      {isPouring && (
+                        <g key={`pour-bubbles-${pourCount}`}>
+                          {[
+                            { x: 112, y: 26, r: 2.2, dy: -28, delay: 0.12 },
+                            { x: 124, y: 34, r: 2.8, dy: -36, delay: 0.18 },
+                            { x: 132, y: 22, r: 1.9, dy: -24, delay: 0.24 },
+                            { x: 119, y: 40, r: 2.1, dy: -32, delay: 0.2 },
+                          ].map((b, i) => (
+                            <motion.circle
+                              key={i}
+                              cx={b.x}
+                              cy={b.y}
+                              r={b.r}
+                              fill="rgba(255,255,255,0.72)"
+                              initial={{ opacity: 0, y: 0 }}
+                              animate={{ opacity: [0, 0.85, 0], y: [0, b.dy] }}
+                              exit={{ opacity: 0 }}
+                              transition={{ duration: 0.75, delay: b.delay, ease: 'easeOut' }}
+                            />
+                          ))}
+                        </g>
+                      )}
+                    </AnimatePresence>
+
+                    {/* Subtle Ambient Rising Bubbles */}
                     {waterPct >= 12 && (
                       <>
-                        {[110, 122, 130, 116, 128].map((bx, i) => (
+                        {[110, 122, 130, 116].map((bx, i) => (
                           <motion.circle
                             key={i}
                             cx={bx}
                             cy={46 + i * 10}
-                            r={1.6 + (i % 3) * 0.7}
+                            r={1.5 + (i % 3) * 0.6}
                             fill="white"
-                            opacity="0.6"
-                            animate={{ y: [0, -34], opacity: [0.65, 0] }}
-                            transition={{ duration: 2.2 + i * 0.35, repeat: Infinity, delay: i * 0.4 }}
+                            opacity="0.5"
+                            animate={{ y: [0, -32], opacity: [0.55, 0] }}
+                            transition={{ duration: 2.6 + i * 0.4, repeat: Infinity, delay: i * 0.45 }}
                           />
                         ))}
                       </>
                     )}
-                  </motion.g>
+                  </g>
                 </g>
 
                 {/* Measurement ticks */}
@@ -398,8 +509,8 @@ export const WellnessPage: React.FC = () => {
                     x2={166 - idx * 1.4}
                     y2={ty - 2}
                     stroke="white"
-                    strokeOpacity="0.85"
-                    strokeWidth="1.6"
+                    strokeOpacity="0.8"
+                    strokeWidth="1.5"
                     strokeLinecap="round"
                   />
                 ))}
@@ -408,21 +519,34 @@ export const WellnessPage: React.FC = () => {
                 <path
                   d="M68 88 L178 88 L161 214 Q160 222 150 222 L96 222 Q86 222 85 214 Z"
                   fill="none"
-                  stroke="#9ABBD8"
-                  strokeWidth="2.2"
+                  stroke="#9AB2BD"
+                  strokeWidth="2"
                 />
-                <path d="M84 102 L96 206" stroke="white" strokeWidth="4.5" strokeLinecap="round" opacity="0.55" />
-                <ellipse cx="123" cy="88" rx="55" ry="6.5" fill="rgba(255,255,255,0.28)" stroke="#9ABBD8" strokeWidth="1.6" />
+                <path d="M84 102 L96 206" stroke="white" strokeWidth="4.2" strokeLinecap="round" opacity="0.55" />
+                <ellipse cx="123" cy="88" rx="55" ry="6.5" fill="rgba(255,255,255,0.28)" stroke="#9AB2BD" strokeWidth="1.5" />
               </svg>
             </div>
 
-            {/* Primary CTA: + Pour a glass */}
-            <button
-              onClick={handlePourGlass}
-              className="w-full py-3 rounded-2xl bg-[#2E5D88] text-white text-sm font-medium hover:bg-[#234B6F] active:scale-[0.985] transition-all shadow-[0_6px_18px_rgba(46,93,136,0.28)] inline-flex items-center justify-center gap-2"
-            >
-              <Plus className="w-4 h-4" /> Pour a glass
-            </button>
+            {/* Action Controls: Undo (−) + Primary CTA (+ Pour a glass) */}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleUndoGlass}
+                disabled={todayWaterLogs.length === 0}
+                aria-label="Remove last glass"
+                title="Undo last glass"
+                className="w-10 h-10 shrink-0 rounded-full bg-white/80 border border-[#D8E2E6] text-[#3A6073] hover:bg-white hover:border-[#BFCED4] active:scale-[0.96] disabled:opacity-40 disabled:cursor-not-allowed transition-all inline-flex items-center justify-center"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handlePourGlass}
+                className="flex-1 h-10 px-5 rounded-full bg-[#3A6073] hover:bg-[#2F4F60] text-white text-sm font-medium border-0 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6073]/30 shadow-sm transition-all active:scale-[0.98] inline-flex items-center justify-center gap-2"
+              >
+                <Plus className="w-4 h-4" /> Pour a glass
+              </button>
+            </div>
           </div>
 
           <div className="px-1 flex items-start justify-between gap-2">

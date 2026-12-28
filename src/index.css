@@ -294,3 +294,137 @@ button:active:not(:disabled) {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ============================================================================
+   Landing Page — Crushed-Paper & La Dolce Vita 2027 Design System
+============================================================================ */
+:root {
+  --espresso: #1B2238;
+  --terracotta: #C84B31;
+  --lemon: #F6C84C;
+  --olive: #4A5D4E;
+  --slate: #5B788D;
+  --plum: #7A6378;
+  --sky-top: #C9E2F5;
+  --paper: #FFFDF9;
+  --lp-bg: #FBF7F0;
+}
+
+.lp-shell {
+  background-color: #FBF7F0;
+  color: #1B2238;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  position: relative;
+}
+
+.lp-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.04;
+  background-image:
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E"),
+    linear-gradient(128deg, transparent 22%, rgba(27, 34, 56, 0.25) 22.3%, transparent 23.2%),
+    linear-gradient(52deg, transparent 64%, rgba(27, 34, 56, 0.2) 64.2%, transparent 65.1%),
+    linear-gradient(155deg, transparent 78%, rgba(200, 75, 49, 0.16) 78.3%, transparent 79.1%);
+  background-size: 220px 220px, 100% 100%, 100% 100%, 100% 100%;
+}
+
+.font-fraunces {
+  font-family: "Fraunces", Georgia, serif;
+}
+
+.font-inter {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.font-instrument {
+  font-family: "Instrument Serif", Georgia, serif;
+}
+
+.hard-shadow {
+  box-shadow: 3px 4px 0px #1B2238;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.18s ease;
+}
+
+.hard-shadow:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 5px 0px #1B2238;
+}
+
+.hard-shadow:active:not(:disabled) {
+  transform: translate(2px, 3px);
+  box-shadow: 1px 1px 0px #1B2238;
+}
+
+.torn-edge-top {
+  position: relative;
+}
+
+.torn-edge-top::before {
+  content: "";
+  position: absolute;
+  top: -12px;
+  left: 0;
+  right: 0;
+  height: 13px;
+  background-color: inherit;
+  clip-path: polygon(
+    0% 100%, 0% 58%, 2% 40%, 4.5% 70%, 7% 32%, 9.5% 62%, 12.5% 25%, 15.5% 68%, 18.5% 36%,
+    21.5% 74%, 24.5% 28%, 27.5% 60%, 30.5% 34%, 33.5% 72%, 36.5% 26%, 39.5% 64%, 42.5% 38%,
+    45.5% 76%, 48.5% 30%, 51.5% 66%, 54.5% 32%, 57.5% 70%, 60.5% 24%, 63.5% 62%, 66.5% 38%,
+    69.5% 74%, 72.5% 28%, 75.5% 66%, 78.5% 35%, 81.5% 72%, 84.5% 30%, 87.5% 62%, 90.5% 36%,
+    93.5% 68%, 96.5% 28%, 99% 58%, 100% 42%, 100% 100%
+  );
+  pointer-events: none;
+}
+
+.torn-edge-bottom {
+  position: relative;
+}
+
+.torn-edge-bottom::after {
+  content: "";
+  position: absolute;
+  bottom: -12px;
+  left: 0;
+  right: 0;
+  height: 13px;
+  background-color: inherit;
+  clip-path: polygon(
+    0% 0%, 100% 0%, 100% 44%, 98% 72%, 95.5% 30%, 92.5% 68%, 89.5% 34%, 86.5% 76%, 83.5% 28%,
+    80.5% 66%, 77.5% 36%, 74.5% 72%, 71.5% 26%, 68.5% 64%, 65.5% 38%, 62.5% 74%, 59.5% 32%,
+    56.5% 68%, 53.5% 24%, 50.5% 62%, 47.5% 36%, 44.5% 76%, 41.5% 28%, 38.5% 66%, 35.5% 34%,
+    32.5% 72%, 29.5% 26%, 26.5% 64%, 23.5% 38%, 20.5% 74%, 17.5% 30%, 14.5% 68%, 11.5% 34%,
+    8.5% 70%, 5.5% 28%, 2.5% 62%, 0% 40%
+  );
+  pointer-events: none;
+}
+
+.tape {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-2.2deg);
+  width: 96px;
+  height: 24px;
+  background: linear-gradient(90deg, rgba(244, 232, 206, 0.78), rgba(250, 241, 222, 0.88), rgba(240, 227, 198, 0.76));
+  border-left: 1px dashed rgba(27, 34, 56, 0.14);
+  border-right: 1px dashed rgba(27, 34, 56, 0.14);
+  box-shadow: 0 2px 6px rgba(27, 34, 56, 0.08);
+  backdrop-filter: blur(1px);
+  pointer-events: none;
+  z-index: 20;
+}
+
+.stamp-perforated {
+  background-color: #FFFDF9;
+  background-image: radial-gradient(circle at 0 0, transparent 0, transparent 100%);
+  border: 2px dashed rgba(27, 34, 56, 0.28);
+  box-shadow:
+    0 0 0 8px #FFFDF9,
+    0 0 0 10px rgba(27, 34, 56, 0.16),
+    0 20px 50px rgba(27, 34, 56, 0.1);
+}
