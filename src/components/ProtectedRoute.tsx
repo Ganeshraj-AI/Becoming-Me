@@ -97,7 +97,6 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
           embedded
           defaultName={displayName === 'friend' ? '' : displayName}
           defaultEmail={user.email ?? ''}
-          userId={user.id}
           onPurchase={() => {
             void refreshProfile();
           }}

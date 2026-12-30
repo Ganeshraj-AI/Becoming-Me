@@ -1,19 +1,20 @@
+import { supabase } from '../lib/supabase';
+
 export const RAZORPAY_SCRIPT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
-export const RAZORPAY_PLACEHOLDER_KEY = 'rzp_test_REPLACE_ME';
 
 export interface RazorpaySuccessResponse {
   razorpay_payment_id: string;
-  razorpay_order_id?: string;
-  razorpay_signature?: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
 }
 
 export interface RazorpayCheckoutOptions {
   key: string;
-  amount: number; // in paise
+  amount: number; // paise, always returned by backend
   currency: 'INR';
   name: string;
   description: string;
-  order_id?: string;
+  order_id: string;
   prefill: {
     name: string;
     email: string;
@@ -39,16 +40,6 @@ type RazorpayConstructor = new (options: RazorpayCheckoutOptions) => RazorpayIns
 function getWindowRazorpay(): RazorpayConstructor | undefined {
   if (typeof window === 'undefined') return undefined;
   return (window as unknown as { Razorpay?: RazorpayConstructor }).Razorpay;
-}
-
-export function getRazorpayKeyId(): string {
-  const envKey = import.meta.env.VITE_RAZORPAY_KEY_ID?.trim();
-  return envKey || RAZORPAY_PLACEHOLDER_KEY;
-}
-
-export function isRazorpayDemoMode(): boolean {
-  const key = getRazorpayKeyId();
-  return !key || key === RAZORPAY_PLACEHOLDER_KEY || key === 'rzp_test_your_key_id_here';
 }
 
 let scriptPromise: Promise<boolean> | null = null;
@@ -83,144 +74,223 @@ export function loadRazorpayScript(): Promise<boolean> {
   return scriptPromise;
 }
 
-export interface VerifyPaymentPayload {
-  user_id?: string | null;
-  email: string;
-  razorpay_payment_id: string;
-  razorpay_order_id?: string;
-  razorpay_signature?: string;
-  amount_paid: number;
-  coupon_used?: string | null;
+export type CheckoutOutcome =
+  | { status: 'paid'; paymentId: string; amountPaid?: number; alreadyProcessed?: boolean }
+  | { status: 'pending'; message: string; paymentId?: string }
+  | { status: 'cancelled'; message: string }
+  | { status: 'already_purchased'; message: string }
+  | { status: 'auth_required'; message: string }
+  | { status: 'failed'; message: string };
+
+export interface ServerOrderResponse {
+  keyId: string;
+  razorpayOrderId: string;
+  amountPaise: number;
+  baseAmountPaise: number;
+  discountPaise: number;
+  couponCode: string | null;
+  currency: 'INR';
 }
 
-/**
- * Post-payment verification hook.
- * NEVER flip `profiles.has_purchased` directly from the browser using the anon key.
- * Your backend / Supabase Edge Function should verify the HMAC-SHA256 signature using
- * RAZORPAY_KEY_SECRET and update `public.profiles` with the `service_role` key:
- *   has_purchased = true, purchase_status = 'paid', plan_type = 'lifetime_2027', purchased_at = now()
- */
-export async function verifyPaymentWithBackend(
-  payload: VerifyPaymentPayload
-): Promise<{ ok: boolean; error?: string }> {
-  // TODO: Point this to your deployed backend route or Supabase Edge Function URL.
-  const endpoint = '/api/verify-payment';
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      return {
-        ok: false,
-        error: body?.error || 'Payment verification failed. Please contact support.',
-      };
-    }
-    return { ok: true };
-  } catch {
-    return {
-      ok: false,
-      error: 'Could not reach the verification server. Please try refreshing access shortly.',
-    };
-  }
+async function getAccessToken(): Promise<string | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
 }
 
-export interface StartCheckoutParams {
-  userId?: string | null;
-  finalAmount: number;
+export interface StartSecureCheckoutParams {
+  planCode?: 'lifetime_2027' | 'lifetime' | 'pro_monthly' | 'pro_yearly';
   couponCode?: string | null;
   customer: {
     name: string;
     email: string;
     contact?: string;
   };
-  onSuccess: (response: RazorpaySuccessResponse) => void;
-  onError: (message: string) => void;
-  onDismiss?: () => void;
 }
 
-export async function openRazorpayCheckout({
-  userId,
-  finalAmount,
+/**
+ * Complete end-to-end secure Razorpay Checkout flow:
+ * 1. Calls POST /api/razorpay/create-order (server calculates amount & validates coupon).
+ * 2. Opens official Razorpay Checkout popup using server-issued order_id & keyId.
+ * 3. Calls POST /api/razorpay/verify-payment (constant-time HMAC + Razorpay API check).
+ *
+ * RAZORPAY_KEY_SECRET never leaves the server.
+ */
+export async function startSecureRazorpayCheckout({
+  planCode = 'lifetime_2027',
   couponCode,
   customer,
-  onSuccess,
-  onError,
-  onDismiss,
-}: StartCheckoutParams): Promise<void> {
+}: StartSecureCheckoutParams): Promise<CheckoutOutcome> {
+  const accessToken = await getAccessToken();
+  if (!accessToken) {
+    return {
+      status: 'auth_required',
+      message: 'Please sign in or create an account first so your purchase links to your planner.',
+    };
+  }
+
   const loaded = await loadRazorpayScript();
   const RazorpayCtor = getWindowRazorpay();
   if (!loaded || !RazorpayCtor) {
-    onError('Could not load Razorpay checkout. Please check your connection and try again.');
-    return;
+    return {
+      status: 'failed',
+      message: 'Could not load Razorpay Checkout. Please check your connection and try again.',
+    };
   }
 
-  // TODO: Once your backend is live, create a Razorpay order first:
-  // const orderRes = await fetch('/api/create-order', {
-  //   method: 'POST',
-  //   headers: { 'Content-Type': 'application/json' },
-  //   body: JSON.stringify({ amount: finalAmount * 100, currency: 'INR', couponCode }),
-  // });
-  // const { order_id } = await orderRes.json();
+  // Step 1: Create authoritative order on the server
+  let orderResp: Response;
+  try {
+    orderResp = await fetch('/api/razorpay/create-order', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        planCode,
+        ...(couponCode ? { couponCode } : {}),
+      }),
+    });
+  } catch {
+    return {
+      status: 'failed',
+      message: 'Unable to reach the payment server. Please check your internet connection.',
+    };
+  }
 
-  const description = couponCode
-    ? `2027 Life Planner — Lifetime Access (Coupon: ${couponCode})`
+  const orderJson = await orderResp.json().catch(() => ({}));
+
+  if (orderResp.status === 409 || orderJson?.code === 'ALREADY_PURCHASED') {
+    return {
+      status: 'already_purchased',
+      message: orderJson?.error || 'Your account already has active lifetime access.',
+    };
+  }
+  if (orderResp.status === 401) {
+    return {
+      status: 'auth_required',
+      message: orderJson?.error || 'Your session expired. Please sign in again.',
+    };
+  }
+  if (!orderResp.ok) {
+    return {
+      status: 'failed',
+      message: orderJson?.error || 'Unable to initialize payment order. Please try again.',
+    };
+  }
+
+  const orderData = orderJson as ServerOrderResponse;
+  const description = orderData.couponCode
+    ? `2027 Life Planner — Lifetime Access (Coupon: ${orderData.couponCode})`
     : '2027 Life Planner — Lifetime Access';
 
-  const options: RazorpayCheckoutOptions = {
-    key: getRazorpayKeyId(),
-    amount: Math.round(finalAmount * 100), // paise (e.g., 49900 for ₹499)
-    currency: 'INR',
-    name: 'becoming me.',
-    description,
-    // order_id, // TODO: Uncomment when /api/create-order is wired
-    prefill: {
-      name: customer.name,
-      email: customer.email,
-      ...(customer.contact ? { contact: customer.contact } : {}),
-    },
-    notes: {
-      product: 'becoming-me-2027-lifetime',
-      ...(userId ? { user_id: userId } : {}),
-      ...(couponCode ? { coupon_code: couponCode } : {}),
-    },
-    theme: {
-      color: '#C84B31',
-    },
-    handler: async (response) => {
-      // TODO: Once /api/verify-payment is live on your server/Supabase Edge Function,
-      // it verifies the HMAC signature and updates `profiles.has_purchased = true` via service_role.
-      const verify = await verifyPaymentWithBackend({
-        user_id: userId ?? null,
+  // Step 2: Open Razorpay Checkout Popup
+  return new Promise<CheckoutOutcome>((resolve) => {
+    let settled = false;
+    const finish = (outcome: CheckoutOutcome) => {
+      if (settled) return;
+      settled = true;
+      resolve(outcome);
+    };
+
+    const options: RazorpayCheckoutOptions = {
+      key: orderData.keyId,
+      amount: orderData.amountPaise,
+      currency: orderData.currency || 'INR',
+      name: 'becoming me.',
+      description,
+      order_id: orderData.razorpayOrderId,
+      prefill: {
+        name: customer.name,
         email: customer.email,
-        razorpay_payment_id: response.razorpay_payment_id,
-        razorpay_order_id: response.razorpay_order_id,
-        razorpay_signature: response.razorpay_signature,
-        amount_paid: finalAmount,
-        coupon_used: couponCode ?? null,
+        ...(customer.contact ? { contact: customer.contact } : {}),
+      },
+      notes: {
+        product: 'becoming-me-2027-lifetime',
+        ...(orderData.couponCode ? { coupon_code: orderData.couponCode } : {}),
+      },
+      theme: {
+        color: '#C84B31',
+      },
+      handler: async (response) => {
+        // Step 3: Server-side HMAC signature verification & DB unlock
+        try {
+          const verifyResp = await fetch('/api/razorpay/verify-payment', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            }),
+          });
+
+          const verifyData = await verifyResp.json().catch(() => ({}));
+
+          if (verifyResp.status === 202 || verifyData?.status === 'pending') {
+            finish({
+              status: 'pending',
+              paymentId: response.razorpay_payment_id,
+              message:
+                verifyData?.message ||
+                'Payment is still processing with your bank. Do not pay again — click Refresh access in a moment.',
+            });
+            return;
+          }
+
+          if (!verifyResp.ok) {
+            finish({
+              status: 'failed',
+              message:
+                verifyData?.error ||
+                'Payment verification could not be completed. If money was deducted, click Refresh access shortly.',
+            });
+            return;
+          }
+
+          finish({
+            status: 'paid',
+            paymentId: response.razorpay_payment_id,
+            amountPaid: verifyData?.amountPaid,
+            alreadyProcessed: Boolean(verifyData?.alreadyProcessed),
+          });
+        } catch {
+          finish({
+            status: 'pending',
+            paymentId: response.razorpay_payment_id,
+            message:
+              'We could not confirm the payment right away due to a network blip. Do not pay again — please click Refresh access in a moment.',
+          });
+        }
+      },
+      modal: {
+        ondismiss: () => {
+          finish({
+            status: 'cancelled',
+            message: 'Checkout was cancelled before payment completed.',
+          });
+        },
+      },
+    };
+
+    try {
+      const rzp = new RazorpayCtor(options);
+      rzp.on('payment.failed', (evt: unknown) => {
+        const desc =
+          (evt as { error?: { description?: string } })?.error?.description ||
+          'Payment failed. No amount was captured — please try again.';
+        finish({ status: 'failed', message: desc });
       });
-
-      if (!verify.ok) {
-        onError(verify.error || 'Payment verification failed. Please contact support.');
-        return;
-      }
-
-      onSuccess(response);
-    },
-    modal: {
-      ondismiss: onDismiss,
-    },
-  };
-
-  try {
-    const instance = new RazorpayCtor(options);
-    instance.on('payment.failed', () => {
-      onError('Payment did not go through. Please try again or use another method.');
-    });
-    instance.open();
-  } catch {
-    onError('Unable to open Razorpay checkout popup. Please try again.');
-  }
+      rzp.open();
+    } catch {
+      finish({
+        status: 'failed',
+        message: 'Unable to open Razorpay Checkout popup. Please try again.',
+      });
+    }
+  });
 }

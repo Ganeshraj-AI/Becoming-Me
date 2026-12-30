@@ -1293,7 +1293,7 @@ export const NotesPage: React.FC = () => {
               <div
                 className={cn(
                   layoutMode === 'grid'
-                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch'
+                    ? 'grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 items-stretch'
                     : 'flex flex-col gap-3'
                 )}
               >
@@ -1315,7 +1315,7 @@ export const NotesPage: React.FC = () => {
               <div
                 className={cn(
                   layoutMode === 'grid'
-                    ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-start'
+                    ? 'grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-3.5 items-start'
                     : 'flex flex-col gap-3'
                 )}
               >

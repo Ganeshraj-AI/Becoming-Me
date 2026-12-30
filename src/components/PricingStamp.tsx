@@ -1,6 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowRight, Check, Lock, ShieldCheck, Tag, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Clock,
+  Loader2,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+  Tag,
+  X,
+} from 'lucide-react';
 import {
   BASE_PRICE_INR,
   COUPONS,
@@ -9,17 +20,14 @@ import {
   formatINR,
   type CouponDefinition,
 } from '../config/checkout';
-import {
-  isRazorpayDemoMode,
-  openRazorpayCheckout,
-} from '../utils/razorpay';
+import { startSecureRazorpayCheckout } from '../utils/razorpay';
+import { useAuth } from '../context/AuthContext';
 
 interface PricingStampProps {
   onPurchase: () => void;
   embedded?: boolean;
   defaultName?: string;
   defaultEmail?: string;
-  userId?: string | null;
 }
 
 const INCLUDED = [
@@ -33,15 +41,17 @@ const INCLUDED = [
   'Every 2027 update included forever — zero renewals',
 ];
 
-type CheckoutStep = 'form' | 'demo-success' | 'live-success';
+type CheckoutStep = 'form' | 'auth-required' | 'pending' | 'cancelled' | 'failed' | 'live-success';
 
 export const PricingStamp: React.FC<PricingStampProps> = ({
   onPurchase,
   embedded = false,
   defaultName = '',
   defaultEmail = '',
-  userId = null,
 }) => {
+  const { user, profile, hasAccess, refreshProfile } = useAuth();
+  const inFlightRef = useRef(false);
+
   // Coupon state
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<CouponDefinition | null>(null);
@@ -50,11 +60,14 @@ export const PricingStamp: React.FC<PricingStampProps> = ({
   // Checkout modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [step, setStep] = useState<CheckoutStep>('form');
-  const [fullName, setFullName] = useState(defaultName);
-  const [email, setEmail] = useState(defaultEmail);
+  const [fullName, setFullName] = useState(
+    defaultName || profile?.full_name || (user?.user_metadata?.full_name as string) || ''
+  );
+  const [email, setEmail] = useState(defaultEmail || user?.email || '');
   const [phone, setPhone] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const [paymentId, setPaymentId] = useState<string | null>(null);
 
   const { discount, finalAmount } = useMemo(
@@ -85,61 +98,101 @@ export const PricingStamp: React.FC<PricingStampProps> = ({
   };
 
   const openCheckoutModal = () => {
-    setFormError(null);
-    setStep('form');
-    setSubmitting(false);
+    // Sync latest auth details when opening
+    if (!fullName && (defaultName || profile?.full_name)) {
+      setFullName(defaultName || profile?.full_name || '');
+    }
+    if (!email && (defaultEmail || user?.email)) {
+      setEmail(defaultEmail || user?.email || '');
+    }
+
+    setStatusMessage(null);
     setPaymentId(null);
+
+    if (user && hasAccess) {
+      onPurchase();
+      return;
+    }
+
+    if (!user) {
+      setStep('auth-required');
+      setModalOpen(true);
+      return;
+    }
+
+    setStep('form');
     setModalOpen(true);
   };
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current || submitting) return;
+
     const trimmedName = fullName.trim();
     const trimmedEmail = email.trim();
     const trimmedPhone = phone.trim();
 
     if (trimmedName.length < 2) {
-      setFormError('Please enter your full name.');
+      setStatusMessage('Please enter your full name.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setFormError('Please enter a valid email address.');
+      setStatusMessage('Please enter a valid email address.');
       return;
     }
-    setFormError(null);
+
+    inFlightRef.current = true;
+    setStatusMessage(null);
     setSubmitting(true);
 
-    // Demo / placeholder fallback when live Razorpay key is not configured
-    if (isRazorpayDemoMode()) {
-      window.setTimeout(() => {
-        setSubmitting(false);
-        setStep('demo-success');
-      }, 320);
-      return;
-    }
+    try {
+      const outcome = await startSecureRazorpayCheckout({
+        planCode: 'lifetime_2027',
+        couponCode: appliedCoupon?.code ?? null,
+        customer: {
+          name: trimmedName,
+          email: trimmedEmail,
+          contact: trimmedPhone || undefined,
+        },
+      });
 
-    await openRazorpayCheckout({
-      userId,
-      finalAmount,
-      couponCode: appliedCoupon?.code ?? null,
-      customer: {
-        name: trimmedName,
-        email: trimmedEmail,
-        contact: trimmedPhone || undefined,
-      },
-      onSuccess: (response) => {
-        setSubmitting(false);
-        setPaymentId(response.razorpay_payment_id);
+      if (outcome.status === 'paid') {
+        setPaymentId(outcome.paymentId);
+        await refreshProfile();
         setStep('live-success');
-      },
-      onError: (message) => {
-        setSubmitting(false);
-        setFormError(message);
-      },
-      onDismiss: () => {
-        setSubmitting(false);
-      },
-    });
+      } else if (outcome.status === 'already_purchased') {
+        await refreshProfile();
+        setStep('live-success');
+      } else if (outcome.status === 'pending') {
+        setPaymentId(outcome.paymentId ?? null);
+        setStatusMessage(outcome.message);
+        setStep('pending');
+      } else if (outcome.status === 'cancelled') {
+        setStatusMessage(outcome.message);
+        setStep('cancelled');
+      } else if (outcome.status === 'auth_required') {
+        setStatusMessage(outcome.message);
+        setStep('auth-required');
+      } else {
+        setStatusMessage(outcome.message);
+        setStep('failed');
+      }
+    } finally {
+      inFlightRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleRefreshAccess = async () => {
+    setCheckingStatus(true);
+    try {
+      const updated = await refreshProfile();
+      if (updated?.has_purchased && updated?.purchase_status === 'paid') {
+        setStep('live-success');
+      }
+    } finally {
+      setCheckingStatus(false);
+    }
   };
 
   return (
@@ -276,45 +329,85 @@ export const PricingStamp: React.FC<PricingStampProps> = ({
             <button
               type="button"
               onClick={openCheckoutModal}
-              className="hard-shadow w-full sm:w-auto min-w-[280px] inline-flex items-center justify-center gap-2.5 rounded-full bg-[#F6C84C] hover:bg-[#f2be32] border-2 border-[#1B2238] text-[#1B2238] font-fraunces font-bold text-lg px-9 py-4 cursor-pointer tabular-nums"
+              disabled={submitting}
+              className="hard-shadow w-full sm:w-auto min-w-[280px] inline-flex items-center justify-center gap-2.5 rounded-full bg-[#F6C84C] hover:bg-[#f2be32] border-2 border-[#1B2238] text-[#1B2238] font-fraunces font-bold text-lg px-9 py-4 cursor-pointer tabular-nums disabled:opacity-60"
             >
-              Pay {formatINR(finalAmount)} &amp; Get Access
+              {user && hasAccess
+                ? 'Open Your Planner'
+                : `Pay ${formatINR(finalAmount)} & Get Access`}
               <ArrowRight className="w-5 h-5" />
             </button>
             <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1B2238]/62">
               <ShieldCheck className="w-3.5 h-3.5 text-[#4A5D4E]" />
-              7-day calm guarantee — full refund if it doesn&apos;t feel right.
+              7-day calm guarantee — secured by Razorpay.
             </p>
           </div>
         </motion.div>
       </div>
 
-      {/* Crushed-Paper Checkout & Demo Confirmation Modal */}
+      {/* Crushed-Paper Checkout & Status Modal (Bottom sheet on mobile, centered card on desktop) */}
       <AnimatePresence>
         {modalOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1B2238]/45 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[#1B2238]/45 backdrop-blur-sm"
             onClick={() => !submitting && setModalOpen(false)}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 10 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+              initial={{ opacity: 0, y: 48 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 48 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-md rounded-[26px] bg-[#FFFDF9] border-2 border-[#1B2238] shadow-[6px_8px_0px_#1B2238] p-6 sm:p-7 text-[#1B2238]"
+              className="relative w-full max-w-md rounded-t-3xl sm:rounded-[26px] bg-[#FFFDF9] border-t-2 border-x-2 sm:border-2 border-[#1B2238] sm:shadow-[6px_8px_0px_#1B2238] px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:p-7 max-h-[90dvh] overflow-y-auto touch-scroll text-[#1B2238]"
             >
+              {/* Mobile drag handle bar */}
+              <div className="sm:hidden w-10 h-1.5 rounded-full bg-[#1B2238]/15 mx-auto mb-3" />
               <button
                 type="button"
                 aria-label="Close checkout modal"
+                disabled={submitting}
                 onClick={() => setModalOpen(false)}
-                className="absolute top-4 right-4 w-8 h-8 rounded-full border border-[#1B2238]/15 bg-[#FBF7F0] hover:bg-[#EFE7DA] inline-flex items-center justify-center text-[#1B2238]/70 cursor-pointer transition"
+                className="absolute top-4 right-4 w-8 h-8 rounded-full border border-[#1B2238]/15 bg-[#FBF7F0] hover:bg-[#EFE7DA] inline-flex items-center justify-center text-[#1B2238]/70 cursor-pointer transition disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
+
+              {step === 'auth-required' && (
+                <div className="space-y-4 py-1">
+                  <p className="font-script text-xl text-[#C84B31] leading-none">
+                    One quick step
+                  </p>
+                  <h3 className="font-fraunces text-2xl font-bold text-[#1B2238]">
+                    Sign in to link your 2027 pass
+                  </h3>
+                  <p className="text-xs leading-relaxed text-[#1B2238]/72">
+                    {statusMessage ||
+                      'Create a free account or sign in first so your verified Razorpay payment unlocks your private planner automatically.'}
+                  </p>
+                  <div className="flex items-center gap-2.5 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setModalOpen(false)}
+                      className="flex-1 py-3 rounded-full border border-[#1B2238]/25 bg-[#FFFDF9] hover:bg-[#F3ECE0] text-xs font-semibold text-[#1B2238] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalOpen(false);
+                        onPurchase();
+                      }}
+                      className="hard-shadow flex-1 py-3 rounded-full bg-[#F6C84C] border-2 border-[#1B2238] text-xs font-bold text-[#1B2238] cursor-pointer"
+                    >
+                      Sign In / Create Account →
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {step === 'form' && (
                 <div>
@@ -325,7 +418,6 @@ export const PricingStamp: React.FC<PricingStampProps> = ({
                     Complete your 2027 access
                   </h3>
 
-                  {/* Compact order summary */}
                   <div className="mt-4 rounded-2xl bg-[#FBF7F0] border border-[#1B2238]/12 p-4 space-y-1.5 text-xs">
                     <div className="flex justify-between text-[#1B2238]/75">
                       <span>Base price (Launch offer)</span>
@@ -353,7 +445,7 @@ export const PricingStamp: React.FC<PricingStampProps> = ({
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="e.g., Ananya Sharma"
+                        placeholder="Your full name"
                         className="w-full h-11 px-3.5 rounded-xl bg-[#FBF7F0] border border-[#1B2238]/20 text-sm text-[#1B2238] placeholder:text-[#1B2238]/40 focus:outline-none focus:border-[#C84B31] focus:ring-2 focus:ring-[#C84B31]/15"
                       />
                     </div>
@@ -385,8 +477,8 @@ export const PricingStamp: React.FC<PricingStampProps> = ({
                       />
                     </div>
 
-                    {formError && (
-                      <p className="text-xs font-medium text-[#C84B31]">{formError}</p>
+                    {statusMessage && (
+                      <p className="text-xs font-medium text-[#C84B31]">{statusMessage}</p>
                     )}
 
                     <button
@@ -394,90 +486,117 @@ export const PricingStamp: React.FC<PricingStampProps> = ({
                       disabled={submitting}
                       className="hard-shadow w-full mt-2 inline-flex items-center justify-center gap-2 rounded-full bg-[#F6C84C] hover:bg-[#f2be32] border-2 border-[#1B2238] text-[#1B2238] font-fraunces font-bold text-base py-3.5 cursor-pointer disabled:opacity-60 tabular-nums"
                     >
-                      <Lock className="w-4 h-4" />
-                      {submitting
-                        ? 'Preparing checkout...'
-                        : `Pay ${formatINR(finalAmount)} with Razorpay`}
+                      {submitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Opening Razorpay...
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4" />
+                          Pay {formatINR(finalAmount)} with Razorpay
+                        </>
+                      )}
                     </button>
 
                     <p className="text-[11px] text-center text-[#1B2238]/55">
-                      Secured by Razorpay · UPI, Cards, Netbanking &amp; Wallets
+                      Server-verified checkout · UPI, Cards, Netbanking &amp; Wallets
                     </p>
                   </form>
                 </div>
               )}
 
-              {step === 'demo-success' && (
-                <div className="space-y-4">
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#C84B31]/10 border border-[#C84B31]/25 px-3 py-1 text-[11px] font-semibold text-[#C84B31]">
-                    Demo / Placeholder Mode
-                  </div>
-                  <h3 className="font-fraunces text-2xl font-bold text-[#1B2238] leading-tight">
-                    Order summary confirmed
+              {step === 'cancelled' && (
+                <div className="space-y-4 text-center py-2">
+                  <span className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#F4ECE0] border border-[#1B2238]/15 text-[#1B2238]/75 mx-auto">
+                    <X className="w-5 h-5" />
+                  </span>
+                  <h3 className="font-fraunces text-2xl font-bold text-[#1B2238]">
+                    Payment cancelled
                   </h3>
-                  <p className="text-xs leading-relaxed text-[#1B2238]/70">
-                    Your Razorpay key is currently set to the placeholder value. Add your live{' '}
-                    <code className="px-1 py-0.5 rounded bg-[#F3ECE0] text-[#1B2238]">
-                      VITE_RAZORPAY_KEY_ID
-                    </code>{' '}
-                    in <code className="px-1 py-0.5 rounded bg-[#F3ECE0] text-[#1B2238]">.env</code>{' '}
-                    to activate the real Razorpay popup.
+                  <p className="text-xs text-[#1B2238]/70 leading-relaxed">
+                    {statusMessage || 'No money was charged. Whenever you are ready, you can try again.'}
                   </p>
-
-                  <div className="rounded-2xl bg-[#FBF7F0] border border-dashed border-[#1B2238]/22 p-4 space-y-2 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-[#1B2238]/60">Customer</span>
-                      <span className="font-semibold text-[#1B2238]">{fullName.trim()}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#1B2238]/60">Email</span>
-                      <span className="font-medium text-[#1B2238] truncate max-w-[200px]">
-                        {email.trim()}
-                      </span>
-                    </div>
-                    {phone.trim() && (
-                      <div className="flex justify-between">
-                        <span className="text-[#1B2238]/60">Phone</span>
-                        <span className="font-medium text-[#1B2238]">{phone.trim()}</span>
-                      </div>
-                    )}
-                    <div className="pt-2 border-t border-dashed border-[#1B2238]/15 flex justify-between">
-                      <span className="text-[#1B2238]/60">Base price</span>
-                      <span className="tabular-nums font-medium">{formatINR(BASE_PRICE_INR)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#1B2238]/60">
-                        Discount{appliedCoupon ? ` (${appliedCoupon.code})` : ''}
-                      </span>
-                      <span className="tabular-nums font-medium text-[#4A5D4E]">
-                        {discount > 0 ? `−${formatINR(discount)}` : formatINR(0)}
-                      </span>
-                    </div>
-                    <div className="pt-2 border-t border-[#1B2238]/15 flex justify-between text-sm font-bold">
-                      <span>Final amount</span>
-                      <span className="tabular-nums">{formatINR(finalAmount)}</span>
-                    </div>
-                  </div>
-
                   <div className="flex items-center gap-2.5 pt-1">
                     <button
                       type="button"
                       onClick={() => setModalOpen(false)}
-                      className="flex-1 py-3 rounded-full border border-[#1B2238]/25 bg-[#FFFDF9] hover:bg-[#F3ECE0] text-xs font-semibold text-[#1B2238] cursor-pointer"
+                      className="flex-1 py-3 rounded-full border border-[#1B2238]/25 bg-[#FFFDF9] text-xs font-semibold text-[#1B2238] cursor-pointer"
                     >
                       Close
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setModalOpen(false);
-                        onPurchase();
+                        setStatusMessage(null);
+                        setStep('form');
                       }}
                       className="hard-shadow flex-1 py-3 rounded-full bg-[#F6C84C] border-2 border-[#1B2238] text-xs font-bold text-[#1B2238] cursor-pointer"
                     >
-                      Continue to Sign In →
+                      Try Again →
                     </button>
                   </div>
+                </div>
+              )}
+
+              {step === 'failed' && (
+                <div className="space-y-4 text-center py-2">
+                  <span className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#C84B31]/12 border border-[#C84B31]/30 text-[#C84B31] mx-auto">
+                    <AlertCircle className="w-5 h-5" />
+                  </span>
+                  <h3 className="font-fraunces text-2xl font-bold text-[#1B2238]">
+                    Payment didn&apos;t go through
+                  </h3>
+                  <p className="text-xs text-[#1B2238]/72 leading-relaxed">
+                    {statusMessage || 'Please try another payment method or try again shortly.'}
+                  </p>
+                  <div className="flex items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setModalOpen(false)}
+                      className="flex-1 py-3 rounded-full border border-[#1B2238]/25 bg-[#FFFDF9] text-xs font-semibold text-[#1B2238] cursor-pointer"
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusMessage(null);
+                        setStep('form');
+                      }}
+                      className="hard-shadow flex-1 py-3 rounded-full bg-[#F6C84C] border-2 border-[#1B2238] text-xs font-bold text-[#1B2238] cursor-pointer"
+                    >
+                      Retry Payment →
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {step === 'pending' && (
+                <div className="space-y-4 text-center py-2">
+                  <span className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#F6C84C]/25 border border-[#1B2238]/15 text-[#1B2238] mx-auto">
+                    <Clock className="w-5 h-5" />
+                  </span>
+                  <h3 className="font-fraunces text-2xl font-bold text-[#1B2238]">
+                    Payment processing
+                  </h3>
+                  <p className="text-xs text-[#1B2238]/72 leading-relaxed">
+                    {statusMessage || 'Your bank is still confirming this payment. Please do not pay again.'}
+                    {paymentId && (
+                      <>
+                        {' '}Ref: <code className="bg-[#F3ECE0] px-1.5 py-0.5 rounded">{paymentId}</code>
+                      </>
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleRefreshAccess}
+                    disabled={checkingStatus}
+                    className="hard-shadow w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-full bg-[#F6C84C] border-2 border-[#1B2238] text-xs font-bold text-[#1B2238] cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checkingStatus ? 'animate-spin' : ''}`} />
+                    {checkingStatus ? 'Checking status...' : 'Refresh Access'}
+                  </button>
                 </div>
               )}
 
@@ -489,11 +608,12 @@ export const PricingStamp: React.FC<PricingStampProps> = ({
                   <h3 className="font-fraunces text-2xl font-bold text-[#1B2238]">
                     Welcome to becoming me.
                   </h3>
-                  <p className="text-xs text-[#1B2238]/70 leading-relaxed">
-                    Payment of <strong>{formatINR(finalAmount)}</strong> received.
+                  <p className="text-xs text-[#1B2238]/72 leading-relaxed">
+                    Your 2027 lifetime pass is active.
                     {paymentId && (
                       <>
-                        {' '}Reference ID: <code className="bg-[#F3ECE0] px-1.5 py-0.5 rounded">{paymentId}</code>
+                        {' '}Reference ID:{' '}
+                        <code className="bg-[#F3ECE0] px-1.5 py-0.5 rounded">{paymentId}</code>
                       </>
                     )}
                   </p>

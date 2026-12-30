@@ -9,54 +9,62 @@ interface HeroProps {
 
 const pad = (n: number) => String(Math.max(0, n)).padStart(2, '0');
 
+const OFFER_DEADLINE_MS = new Date('2026-12-31T23:59:59+05:30').getTime();
+
+function getTimeLeft() {
+  const diff = Math.max(0, OFFER_DEADLINE_MS - Date.now());
+  const days = Math.floor(diff / 86_400_000);
+  const hours = Math.floor((diff % 86_400_000) / 3_600_000);
+  const mins = Math.floor((diff % 3_600_000) / 60_000);
+  return { days, hours, mins };
+}
+
 const CountdownClock: React.FC = () => {
-  const [remainingSec, setRemainingSec] = useState(
-    () => 2 * 24 * 3600 + 4 * 3600 + 42 * 60 + 18
-  );
+  const [timeLeft, setTimeLeft] = useState(getTimeLeft);
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setRemainingSec((s) => (s > 0 ? s - 1 : 2 * 24 * 3600 + 4 * 3600 + 42 * 60));
+      setTimeLeft(getTimeLeft());
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
 
-  const days = Math.floor(remainingSec / 86400);
-  const hours = Math.floor((remainingSec % 86400) / 3600);
-  const mins = Math.floor((remainingSec % 3600) / 60);
-  const secs = remainingSec % 60;
-
   const blocks = [
-    { value: pad(days), unit: 'd' },
-    { value: pad(hours), unit: 'h' },
-    { value: pad(mins), unit: 'm' },
-    { value: pad(secs), unit: 's' },
+    { value: pad(timeLeft.days), unit: 'd' },
+    { value: pad(timeLeft.hours), unit: 'h' },
+    { value: pad(timeLeft.mins), unit: 'm' },
   ];
 
   return (
-    <div className="inline-flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-      <span className="font-script text-lg sm:text-xl text-[#1B2238]/75 mr-1">
-        Early bird ends in
-      </span>
-      <div className="inline-flex items-center gap-1.5 sm:gap-2">
-        {blocks.map((b, idx) => (
-          <React.Fragment key={b.unit}>
-            <div className="relative bg-[#1B2238] text-[#FFFDF9] rounded-xl px-2.5 sm:px-3 py-1.5 sm:py-2 min-w-[46px] sm:min-w-[54px] shadow-[2px_3px_0px_rgba(27,34,56,0.22)] border border-white/10">
-              <div className="absolute inset-x-0 top-1/2 h-px bg-black/25 pointer-events-none" />
-              <div className="relative flex items-baseline justify-center gap-0.5 tabular-nums">
-                <span className="font-fraunces text-lg sm:text-2xl font-bold leading-none">
-                  {b.value}
-                </span>
-                <span className="font-inter text-[10px] sm:text-[11px] font-medium text-[#F6C84C]">
-                  {b.unit}
-                </span>
-              </div>
+    <div className="inline-flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-5">
+      <div className="inline-flex items-center gap-2 sm:gap-2.5">
+        {blocks.map((b) => (
+          <div
+            key={b.unit}
+            className="relative bg-[#1B2238] text-[#FFFDF9] rounded-2xl px-3.5 sm:px-4 py-2.5 sm:py-3 min-w-[66px] sm:min-w-[78px] shadow-[2px_4px_0px_rgba(27,34,56,0.2)] border border-white/10 overflow-hidden"
+          >
+            {/* Subtle horizontal split-flip seam */}
+            <div className="absolute inset-x-0 top-1/2 h-px bg-white/10 pointer-events-none" />
+            <div className="absolute inset-x-0 top-[calc(50%-1px)] h-px bg-black/35 pointer-events-none" />
+            <div className="relative flex items-baseline justify-center gap-0.5 tabular-nums">
+              <span className="font-fraunces text-[26px] sm:text-[32px] font-bold leading-none tracking-tight">
+                {b.value}
+              </span>
+              <span className="font-inter text-xs sm:text-[13px] font-medium text-[#FFFDF9]/55 ml-0.5">
+                {b.unit}
+              </span>
             </div>
-            {idx < blocks.length - 1 && (
-              <span className="font-fraunces text-lg font-bold text-[#1B2238]/40">:</span>
-            )}
-          </React.Fragment>
+          </div>
         ))}
+      </div>
+
+      <div className="text-center sm:text-left leading-snug">
+        <p className="font-inter text-[18px] sm:text-[20px] font-bold text-[#1B2238] leading-tight">
+          left at ₹499
+        </p>
+        <p className="font-inter text-[14px] sm:text-[15px] font-normal text-[#5A6478] mt-0.5">
+          New Year offer until 31 December, then ₹999
+        </p>
       </div>
     </div>
   );
@@ -76,7 +84,7 @@ export const Hero: React.FC<HeroProps> = ({ onStart }) => {
   return (
     <section
       ref={sectionRef}
-      className="relative overflow-hidden -mt-14 pt-28 sm:pt-32 pb-0 bg-gradient-to-b from-[#C9E2F5] via-[#E5EFF6] to-[#FBF7F0]"
+      className="relative overflow-hidden -mt-14 pt-22 sm:pt-32 pb-0 bg-gradient-to-b from-[#C9E2F5] via-[#E5EFF6] to-[#FBF7F0]"
     >
       {/* 3 drifting hand-cut white SVG clouds */}
       <motion.svg
@@ -123,13 +131,13 @@ export const Hero: React.FC<HeroProps> = ({ onStart }) => {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, ease: 'easeOut' }}
-          className="inline-flex items-center gap-2 rounded-full bg-[#FFFDF9]/80 border border-[#1B2238]/12 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#1B2238]/80 mb-6"
+          className="inline-flex items-center gap-2 rounded-full bg-[#FFFDF9]/80 border border-[#1B2238]/12 px-3.5 py-1 text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-[0.15em] text-[#1B2238]/80 mb-4 sm:mb-6"
         >
           <span className="w-2 h-2 rounded-full bg-[#C84B31]" />
           2027 Digital Life Planner
         </motion.p>
 
-        <h1 className="font-fraunces font-black tracking-[-0.03em] leading-[1.03] text-[44px] sm:text-[64px] lg:text-[78px]">
+        <h1 className="font-fraunces font-black tracking-[-0.03em] leading-[1.04] text-[38px] sm:text-[64px] lg:text-[78px]">
           <motion.span
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -152,7 +160,7 @@ export const Hero: React.FC<HeroProps> = ({ onStart }) => {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.32, ease: 'easeOut' }}
-          className="font-inter text-[16px] sm:text-[18px] leading-relaxed text-[#1B2238]/75 max-w-2xl mx-auto mt-6"
+          className="font-inter text-[15px] sm:text-[18px] leading-relaxed text-[#1B2238]/75 max-w-2xl mx-auto mt-4 sm:mt-6"
         >
           Habits, calendar, journal, library, notes, and vision board in one calm space instead of ten. Miss a day and pick up right where you left off.
         </motion.p>
@@ -161,7 +169,7 @@ export const Hero: React.FC<HeroProps> = ({ onStart }) => {
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.42, ease: 'easeOut' }}
-          className="mt-8"
+          className="mt-5 sm:mt-8"
         >
           <CountdownClock />
         </motion.div>
@@ -170,12 +178,12 @@ export const Hero: React.FC<HeroProps> = ({ onStart }) => {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.5, ease: 'easeOut' }}
-          className="mt-7 flex flex-col items-center gap-3"
+          className="mt-5 sm:mt-7 flex flex-col items-center gap-2.5 sm:gap-3"
         >
           <button
             type="button"
             onClick={onStart}
-            className="hard-shadow inline-flex items-center justify-center gap-2.5 rounded-full bg-[#F6C84C] hover:bg-[#f2be32] border-2 border-[#1B2238] text-[#1B2238] font-fraunces font-bold text-lg sm:text-xl px-8 sm:px-10 py-4 cursor-pointer"
+            className="hard-shadow w-full sm:w-auto inline-flex items-center justify-center gap-2.5 rounded-full bg-[#F6C84C] hover:bg-[#f2be32] border-2 border-[#1B2238] text-[#1B2238] font-fraunces font-bold text-[17px] sm:text-xl px-7 sm:px-10 py-3.5 sm:py-4 min-h-[52px] cursor-pointer"
           >
             Start Becoming You · {formatINR(BASE_PRICE_INR)}
             <ArrowRight className="w-5 h-5" />
@@ -187,7 +195,7 @@ export const Hero: React.FC<HeroProps> = ({ onStart }) => {
       </div>
 
       {/* Bottom-edge peek of /ui/home.png in slightly tilted cream browser frame */}
-      <div className="relative z-10 max-w-5xl mx-auto px-5 sm:px-8 mt-14 sm:mt-16">
+      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-8 mt-8 sm:mt-16">
         <motion.div
           style={{ y: previewY, scale: previewScale }}
           className="relative mx-auto rotate-1 rounded-t-[26px] bg-[#FFFDF9] border-2 border-b-0 border-[#1B2238]/18 shadow-[0_24px_60px_rgba(27,34,56,0.16)] p-2.5 sm:p-3.5 pb-0 overflow-hidden"

@@ -428,3 +428,37 @@ button:active:not(:disabled) {
     0 0 0 10px rgba(27, 34, 56, 0.16),
     0 20px 50px rgba(27, 34, 56, 0.1);
 }
+
+/* ============================================================================
+   Mobile Native App Feel & Touch Polish (< 768px)
+============================================================================ */
+html,
+body {
+  -webkit-overflow-scrolling: touch;
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+}
+
+.touch-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) {
+  /* Prevent iOS Safari auto-zoom on form input focus */
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="tel"],
+  input[type="number"],
+  input[type="search"],
+  input[type="time"],
+  input[type="date"],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .mobile-safe-content {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 5.5rem);
+  }
+}

@@ -15,6 +15,7 @@
     "framer-motion": "^12.4.7",
     "html-to-image": "^2.3.40",
     "lucide-react": "^0.475.0",
+    "razorpay": "^2.9.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recharts": "^2.15.1",

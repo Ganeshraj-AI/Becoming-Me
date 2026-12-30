@@ -59,6 +59,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onClaimAccess, onSignIn, onOpenP
           <span className="hidden sm:inline-flex items-center justify-center rounded-full border border-white/20 bg-white/8 px-2.5 py-1 text-[11px] font-semibold tracking-wider text-[#FFFDF9]/85">
             EN
           </span>
+          {/* Mobile slim single-row pill CTA */}
+          <button
+            type="button"
+            onClick={user && hasAccess ? (onOpenPlanner || onSignIn || onClaimAccess) : onClaimAccess}
+            className="sm:hidden inline-flex items-center justify-center rounded-full bg-[#F6C84C] text-[#1B2238] text-xs font-bold px-3.5 py-1.5 min-h-[34px] active:scale-[0.95] transition-transform whitespace-nowrap cursor-pointer"
+          >
+            {user && hasAccess ? 'Open →' : formatINR(BASE_PRICE_INR)}
+          </button>
           {user && hasAccess ? (
             <button
               type="button"
@@ -97,7 +105,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onClaimAccess, onSignIn, onOpenP
             type="button"
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
             onClick={() => setMobileOpen((o) => !o)}
-            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/10 text-[#FFFDF9] hover:bg-white/20 transition-colors"
+            className="hidden sm:inline-flex md:hidden items-center justify-center w-9 h-9 rounded-full bg-white/10 text-[#FFFDF9] hover:bg-white/20 transition-colors"
           >
             {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>

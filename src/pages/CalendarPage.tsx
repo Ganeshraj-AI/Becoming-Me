@@ -1044,18 +1044,20 @@ export const CalendarPage: React.FC = () => {
         </Modal>
       )}
 
-      {/* Refined Editorial Create / Edit Event Modal */}
+      {/* Refined Editorial Create / Edit Event Modal (Bottom sheet on mobile) */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#292A24]/35 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#292A24]/35 backdrop-blur-[2px] sm:p-4"
           onClick={() => setModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-[26px] bg-[#F8F0E2] border border-[#292A24]/14 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            className="w-full max-w-lg rounded-t-3xl sm:rounded-[26px] bg-[#F8F0E2] border-t border-x sm:border border-[#292A24]/14 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Subtle top color bar matching active accent */}
             <div className="h-1.5 w-full transition-colors" style={{ backgroundColor: color }} />
+            {/* Mobile drag handle */}
+            <div className="sm:hidden w-10 h-1.5 rounded-full bg-[#292A24]/18 mx-auto mt-2.5 shrink-0" />
 
             {/* Clean Header */}
             <div className="flex items-center justify-between px-6 pt-5 pb-3">

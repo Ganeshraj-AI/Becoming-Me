@@ -101,11 +101,11 @@ const AppShell: React.FC = () => {
   }
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col lg:flex-row bg-[#F8F0E2] text-[#292A24]">
+    <div className="h-[100dvh] overflow-hidden flex flex-col lg:flex-row bg-[#F8F0E2] text-[#292A24]">
       <Sidebar
         activeRoute={activeRoute}
         onNavigate={setActiveRoute}
-        className="hidden lg:flex shrink-0 h-screen"
+        className="hidden lg:flex shrink-0 h-[100dvh]"
       />
       <MobileNav
         open={mobileMenuOpen}
@@ -114,7 +114,7 @@ const AppShell: React.FC = () => {
         onNavigate={setActiveRoute}
         initials={state.profile.initials}
       />
-      <div className="flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden">
+      <div className="flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden touch-scroll mobile-safe-content">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeRoute}

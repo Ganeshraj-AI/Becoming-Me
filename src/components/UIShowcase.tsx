@@ -89,8 +89,8 @@ export const UIShowcase: React.FC = () => {
           </p>
         </motion.div>
 
-        {/* Interactive tab bar */}
-        <div className="flex flex-wrap items-center justify-center gap-2 mb-12">
+        {/* Interactive tab bar — snap-scrollable pill strip on mobile */}
+        <div className="flex flex-nowrap md:flex-wrap items-center md:justify-center gap-2 mb-8 sm:mb-12 overflow-x-auto snap-x snap-mandatory pb-2 md:pb-0 -mx-5 px-5 md:mx-0 md:px-0 scrollbar-none touch-scroll">
           {ROOMS.map((room) => {
             const isActive = room.id === activeId;
             return (
@@ -98,8 +98,8 @@ export const UIShowcase: React.FC = () => {
                 key={room.id}
                 type="button"
                 onClick={() => setActiveId(room.id)}
-                className={`relative rounded-full px-4 sm:px-5 py-2 text-xs sm:text-[13px] font-semibold transition-colors cursor-pointer ${
-                  isActive ? 'text-[#FFFDF9]' : 'text-[#1B2238]/75 hover:text-[#1B2238] bg-[#FFFDF9]/80 border border-[#1B2238]/12'
+                className={`relative snap-start shrink-0 whitespace-nowrap rounded-full px-4 sm:px-5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-xs sm:text-[13px] font-semibold transition-colors active:scale-[0.96] cursor-pointer ${
+                  isActive ? 'text-[#FFFDF9]' : 'text-[#1B2238]/75 hover:text-[#1B2238] bg-[#FFFDF9]/85 border border-[#1B2238]/12'
                 }`}
               >
                 {isActive && (

@@ -135,16 +135,17 @@ export const InteractiveWeekSection: React.FC = () => {
           transition={{ duration: 0.55, delay: 0.08 }}
           className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
         >
-          {/* Left column: draggable/clickable pills */}
-          <div className="lg:col-span-4 rounded-[26px] bg-[#FFFDF9] border border-[#1B2238]/14 p-5 sm:p-6 shadow-[0_12px_32px_rgba(27,34,56,0.06)]">
-            <h3 className="font-fraunces text-xl font-bold text-[#1B2238]">
+          {/* Left column: horizontal swipeable chips on mobile, stacked tray on desktop */}
+          <div className="lg:col-span-4 rounded-[24px] bg-[#FFFDF9] border border-[#1B2238]/14 p-4 sm:p-6 shadow-[0_12px_32px_rgba(27,34,56,0.06)]">
+            <h3 className="font-fraunces text-lg sm:text-xl font-bold text-[#1B2238]">
               Things that never make it in
             </h3>
-            <p className="text-xs text-[#1B2238]/60 mt-1 mb-5">
-              Drag into an empty slot on the right — or tap a pill, then tap any open slot.
+            <p className="text-xs text-[#1B2238]/60 mt-1 mb-4">
+              <span className="lg:hidden">Tap a pill below, then tap any open slot in the week.</span>
+              <span className="hidden lg:inline">Drag into an empty slot on the right — or tap a pill, then tap any open slot.</span>
             </p>
 
-            <div className="space-y-3 min-h-[212px]">
+            <div className="flex lg:flex-col gap-2.5 lg:gap-3 overflow-x-auto lg:overflow-visible snap-x snap-mandatory pb-2 lg:pb-0 -mx-1 px-1 scrollbar-none lg:min-h-[212px]">
               <AnimatePresence mode="popLayout">
                 {availablePills.length > 0 ? (
                   availablePills.map((pill) => {
@@ -174,12 +175,12 @@ export const InteractiveWeekSection: React.FC = () => {
                         exit={{ opacity: 0, scale: 0.85, x: 16 }}
                         transition={{ type: 'spring', stiffness: 320, damping: 22 }}
                         style={{ backgroundColor: pill.color }}
-                        className={`w-full text-left rounded-2xl px-4 py-3.5 text-[#FFFDF9] text-sm font-semibold flex items-center justify-between cursor-grab active:cursor-grabbing hard-shadow border-2 ${
+                        className={`snap-start shrink-0 lg:shrink lg:w-full text-left rounded-full lg:rounded-2xl px-4 py-3 lg:py-3.5 min-h-[44px] text-[#FFFDF9] text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 whitespace-nowrap cursor-grab active:cursor-grabbing active:scale-[0.97] hard-shadow border-2 ${
                           isSelected ? 'border-[#F6C84C] ring-2 ring-[#F6C84C]/50' : 'border-[#1B2238]'
                         }`}
                       >
                         <span>{pill.label}</span>
-                        <span className="text-[10.5px] font-medium opacity-85 uppercase tracking-wider">
+                        <span className="hidden lg:inline text-[10.5px] font-medium opacity-85 uppercase tracking-wider">
                           {isSelected ? 'Tap a slot →' : 'Drag'}
                         </span>
                       </motion.button>
@@ -190,7 +191,7 @@ export const InteractiveWeekSection: React.FC = () => {
                     key="all-placed"
                     initial={{ opacity: 0, scale: 0.94 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className="rounded-2xl border-2 border-dashed border-[#4A5D4E]/35 bg-[#4A5D4E]/8 p-6 text-center space-y-2"
+                    className="w-full rounded-2xl border-2 border-dashed border-[#4A5D4E]/35 bg-[#4A5D4E]/8 p-5 text-center space-y-2"
                   >
                     <span className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#4A5D4E] text-[#FFFDF9]">
                       <Check className="w-5 h-5" />
