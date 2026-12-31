@@ -30,7 +30,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onBackToPricing }) => {
     try {
       if (mode === 'login') {
         const res = await signInWithEmail(email, password);
-        if (res.error) setError(res.error);
+        if (res.error) {
+          if (/invalid login credentials/i.test(res.error)) {
+            setError('No account found or wrong password. New here? Switch to Create Account.');
+          } else {
+            setError(res.error);
+          }
+        }
       } else if (mode === 'signup') {
         if (password.length < 6) {
           setError('Please choose a password of at least 6 characters.');
@@ -38,7 +44,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onBackToPricing }) => {
         }
         const res = await signUpWithEmail(email, password, fullName);
         if (res.error) {
-          setError(res.error);
+          if (/already registered|already exists/i.test(res.error)) {
+            setError('An account with this email already exists. Switch to Sign In instead.');
+          } else {
+            setError(res.error);
+          }
         } else if (res.needsVerification) {
           setMessage('Check your email for a verification link to activate your becoming me. account.');
         }
@@ -139,8 +149,21 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onBackToPricing }) => {
         )}
 
         {error && (
-          <div className="mb-4 p-3 rounded-xl bg-[#C84B31]/10 border border-[#C84B31]/30 text-xs font-medium text-[#9E2D1E]">
-            {error}
+          <div className="mb-4 p-3 rounded-xl bg-[#C84B31]/10 border border-[#C84B31]/30 text-xs font-medium text-[#9E2D1E] leading-relaxed">
+            <span>{error}</span>
+            {mode === 'login' && /switch to create account/i.test(error) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('signup');
+                  setError(null);
+                  setMessage(null);
+                }}
+                className="ml-1.5 underline font-semibold text-[#C84B31] cursor-pointer"
+              >
+                Create Account →
+              </button>
+            )}
           </div>
         )}
 
@@ -289,14 +312,15 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onBackToPricing }) => {
         )}
 
         <p className="mt-6 pt-5 border-t border-dashed border-[#1B2238]/15 text-center text-xs text-[#1B2238]/65 leading-relaxed">
-          Only purchased accounts can access the planner. Don&apos;t have a pass yet?{' '}
+          Create your free account to get started, then unlock full access with a one-time{' '}
           <button
             type="button"
             onClick={onBackToPricing}
             className="font-semibold text-[#C84B31] hover:underline cursor-pointer"
           >
-            Buy now for {formatINR(BASE_PRICE_INR)} →
+            {formatINR(BASE_PRICE_INR)} pass
           </button>
+          .
         </p>
       </motion.div>
     </div>

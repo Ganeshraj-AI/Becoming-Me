@@ -434,9 +434,14 @@ button:active:not(:disabled) {
 ============================================================================ */
 html,
 body {
-  -webkit-overflow-scrolling: touch;
-  overflow-x: hidden;
-  overscroll-behavior-y: none;
+  overflow-x: clip;
+}
+
+@media (max-width: 767px) {
+  html,
+  body {
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 .touch-scroll {
