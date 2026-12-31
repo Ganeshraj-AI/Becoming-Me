@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Download, Upload, Database, CheckCircle2, LogOut, Sparkles, CalendarHeart, Trash2 } from 'lucide-react';
+import { Download, Upload, Database, CheckCircle2, LogOut, Sparkles, CalendarHeart, Trash2, AlertTriangle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { startRazorpayCheckout } from '../services/razorpay';
@@ -9,13 +9,27 @@ import { BASE_PRICE_INR, formatINR } from '../config/checkout';
 import type { CurrencyCode, ThemeMode, UserProfile } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 
 export const SettingsPage: React.FC = () => {
-  const { state, updateProfile, updateCycleSettings, deleteAllCycleData, importData, notify } = useApp();
+  const { state, updateProfile, updateCycleSettings, deleteAllCycleData, importData, resetAllData, notify } = useApp();
   const { user, hasAccess, refreshProfile, signOut } = useAuth();
   const { profile } = state;
   const fileRef = useRef<HTMLInputElement>(null);
   const [upgrading, setUpgrading] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
+  const handleConfirmReset = async () => {
+    if (resetting) return;
+    setResetting(true);
+    try {
+      const ok = await resetAllData();
+      if (ok) setResetOpen(false);
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const handleUpgrade = async () => {
     if (upgrading) return;
@@ -344,6 +358,49 @@ export const SettingsPage: React.FC = () => {
         </button>
         <input ref={fileRef} type="file" accept="application/json" onChange={handleImport} className="hidden" />
       </section>
+
+      {/* Danger Zone */}
+      <section className="editorial-panel p-6 border-[#D94B37]/30 bg-[#FDF4F2]/80 space-y-3">
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D94B37]/12 text-[#D94B37]">
+            <AlertTriangle className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="font-editorial text-2xl font-semibold text-[#9E2D1E] leading-none">
+              Danger Zone
+            </h2>
+            <p className="text-xs text-[#5E594D] mt-1.5 leading-relaxed">
+              Permanently erase all tasks, habits, events, birthdays, water/sleep/cycle logs, finance records,
+              journal entries, vision boards, notes, books/highlights, and reviews. Your account, login session,
+              email, and paid access stay completely intact.
+            </p>
+          </div>
+        </div>
+        <div className="pt-1">
+          <button
+            type="button"
+            disabled={resetting}
+            onClick={() => setResetOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#D94B37] text-white text-xs font-medium hover:bg-[#B83B29] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {resetting ? 'Resetting...' : 'Reset All Data'}
+          </button>
+        </div>
+      </section>
+
+      <ConfirmDialog
+        open={resetOpen}
+        title="Reset all planner data?"
+        message="This will permanently delete all tasks, habits, events, birthdays, .ics imports, water/sleep/cycle logs, finance budgets/goals/transactions, journal entries, Polaroid photos metadata, vision boards, notes, books/highlights, and weekly/monthly reviews. Your account, login session, and paid access will remain intact."
+        confirmLabel="Reset All Data"
+        requiredConfirmText="RESET"
+        loading={resetting}
+        onConfirm={handleConfirmReset}
+        onCancel={() => {
+          if (!resetting) setResetOpen(false);
+        }}
+      />
     </div>
   );
 };

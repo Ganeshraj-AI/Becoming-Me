@@ -1294,6 +1294,55 @@ export const db = {
       if (error && !isMissingTableError(error)) throw error;
     }
   },
+
+  /**
+   * Deletes all user-owned planner records while preserving account profile,
+   * auth session, and billing/purchase tables (orders, payments, entitlements).
+   */
+  async resetAllUserData(userId: string) {
+    const sb = requireClient();
+
+    // Delete child tables before parent tables to respect FK constraints
+    const coreTables = [
+      'task_subtasks',
+      'tasks',
+      'calendar_events',
+      'habit_logs',
+      'habits',
+      'transactions',
+      'budgets',
+      'savings_goals',
+      'journal_entries',
+      'reading_logs',
+      'books',
+      'notes',
+      'visions',
+      'weekly_reviews',
+    ];
+
+    for (const tbl of coreTables) {
+      const { error } = await sb.from(tbl).delete().eq('user_id', userId);
+      if (error) {
+        throw new Error(`Could not clear ${tbl}: ${error.message}`);
+      }
+    }
+
+    const optionalTables = [
+      'water_logs',
+      'sleep_logs',
+      'meditation_logs',
+      'xp_events',
+      'period_logs',
+      'cycle_settings',
+    ];
+
+    for (const tbl of optionalTables) {
+      const { error } = await sb.from(tbl).delete().eq('user_id', userId);
+      if (error && !isMissingTableError(error)) {
+        throw new Error(`Could not clear ${tbl}: ${error.message}`);
+      }
+    }
+  },
 };
 
 function isMissingTableError(err: { code?: string; message?: string } | null | undefined): boolean {

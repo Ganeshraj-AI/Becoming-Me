@@ -73,6 +73,7 @@ interface AppContextValue {
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
   importData: (newState: AppState) => void;
+  resetAllData: () => Promise<boolean>;
 
   // Tasks
   addTask: (task: Omit<Task, 'id' | 'createdAt'>) => Task;
@@ -397,6 +398,44 @@ export const AppProvider: React.FC<{
     },
     [notify, runDb]
   );
+
+  const resetAllData = useCallback(async (): Promise<boolean> => {
+    try {
+      await db.resetAllUserData(userId);
+
+      // Clear app-specific localStorage keys only (preserve Supabase auth session tokens)
+      try {
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && (key.startsWith('becoming_me_') || key === 'soleil_planner_state_v1')) {
+            toRemove.push(key);
+          }
+        }
+        toRemove.forEach((key) => localStorage.removeItem(key));
+        // Notify listeners (e.g. water settings) so cached widget state resets too
+        window.dispatchEvent(new CustomEvent('bm-water-settings-changed'));
+      } catch {
+        // ignore storage errors
+      }
+
+      // Preserve the user's profile identity/plan while resetting all planner records
+      const currentProfile = stateRef.current.profile;
+      const empty = createEmptyState(currentProfile.email || userEmail || '');
+      setState({
+        ...empty,
+        profile: currentProfile,
+      });
+
+      notify('All data reset', 'Your planner has been cleared back to a fresh start.', 'success');
+      return true;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to reset your data.';
+      console.error('Supabase error (reset all data):', err);
+      notify('Could not reset data', msg, 'error');
+      return false;
+    }
+  }, [userId, userEmail, notify]);
 
   // --- Tasks ---
   const addTask = useCallback(
@@ -1307,6 +1346,7 @@ export const AppProvider: React.FC<{
     markNotificationRead,
     markAllNotificationsRead,
     importData,
+    resetAllData,
     addTask,
     updateTask,
     deleteTask,
