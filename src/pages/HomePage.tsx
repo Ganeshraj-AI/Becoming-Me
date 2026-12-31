@@ -42,6 +42,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { useTodayISO } from '../hooks/useTodayISO';
 import { CycleCareCard } from '../components/wellness/CycleCareCard';
 import { HomeWidgetShell } from '../components/home/HomeWidgetShell';
+import { QuickCaptureChat } from '../components/home/QuickCaptureChat';
 import {
   BreatheMiniWidget,
   ConsistencyHeatmapWidget,
@@ -202,6 +203,7 @@ export const HomePage: React.FC = () => {
 
   // Quick capture state
   const [captureInput, setCaptureInput] = useState('');
+  const [chatOpen, setChatOpen] = useState(false);
   const [pendingCaptures, setPendingCaptures] = useState<ParsedCapture[] | null>(null);
 
   // Add/Edit Focus Task modal
@@ -1710,22 +1712,27 @@ export const HomePage: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center pt-1">
           <div className="lg:col-span-8 relative">
             <form
-              onSubmit={handleQuickCaptureSubmit}
-              className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-[#FBF5EA] border border-[#292A24]/16 focus-within:border-[#C94F32] focus-within:ring-4 focus-within:ring-[#C94F32]/10 transition-all"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setChatOpen(true);
+              }}
+              onClick={() => setChatOpen(true)}
+              className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-[#FBF5EA] border border-[#292A24]/16 hover:border-[#C94F32]/50 focus-within:border-[#C94F32] focus-within:ring-4 focus-within:ring-[#C94F32]/10 transition-all cursor-text"
             >
               <Sparkles className="w-4 h-4 text-[#C94F32] fill-[#C94F32] shrink-0" />
               <input
                 id="quick-capture-input"
                 type="text"
                 value={captureInput}
+                onFocus={() => setChatOpen(true)}
                 onChange={(e) => setCaptureInput(e.target.value)}
                 placeholder='Quick capture... e.g. "Gym tomorrow at 7, coffee ₹150"'
-                className="flex-1 bg-transparent text-[13.5px] text-[#292A24] placeholder:text-[#7E786B] focus:outline-none min-w-0"
+                className="flex-1 bg-transparent text-[13.5px] text-[#292A24] placeholder:text-[#7E786B] focus:outline-none min-w-0 cursor-text"
               />
               <button
                 type="submit"
                 className="w-9 h-9 rounded-full bg-[#292A24] text-[#F8F0E2] flex items-center justify-center shrink-0 hover:bg-[#C94F32] transition-colors"
-                aria-label="Submit quick capture"
+                aria-label="Open Quick Capture chat"
               >
                 <ArrowRight className="w-4 h-4" />
               </button>
@@ -2069,6 +2076,13 @@ export const HomePage: React.FC = () => {
           }
         }}
         onCancel={() => setConfirmDeleteEvent(null)}
+      />
+
+      <QuickCaptureChat
+        open={chatOpen}
+        initialInput={captureInput}
+        onInitialConsumed={() => setCaptureInput('')}
+        onClose={() => setChatOpen(false)}
       />
     </div>
   );
