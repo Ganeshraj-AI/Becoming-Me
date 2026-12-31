@@ -48,66 +48,66 @@ export const CAPTURE_TYPE_META: Record<
 > = {
   expense: {
     emoji: '💸',
-    label: 'Finance · Expense',
+    label: 'Finance',
     route: 'finance',
     routeLabel: 'Open Finance',
-    badgeClass: 'bg-[#F8E8E2] border-[#C94F32]/25 text-[#9E351E]',
+    badgeClass: 'bg-[#D96B43]/14 border-[#D96B43]/30 text-[#A84826]',
   },
   income: {
     emoji: '💰',
-    label: 'Finance · Income',
+    label: 'Income',
     route: 'finance',
     routeLabel: 'Open Finance',
-    badgeClass: 'bg-[#E7EFE8] border-[#54745A]/30 text-[#2E4B33]',
+    badgeClass: 'bg-[#607A56]/15 border-[#607A56]/30 text-[#3B5233]',
   },
   event: {
     emoji: '📅',
     label: 'Calendar',
     route: 'calendar',
     routeLabel: 'Open Calendar',
-    badgeClass: 'bg-[#E7EEF2] border-[#5C7B8E]/30 text-[#344E5E]',
+    badgeClass: 'bg-[#607A56]/15 border-[#607A56]/30 text-[#3B5233]',
   },
   task: {
     emoji: '✓',
-    label: 'Tasks',
+    label: 'Task',
     route: 'tasks',
     routeLabel: 'Open Tasks',
-    badgeClass: 'bg-[#F7EEDB] border-[#C89332]/30 text-[#7A5412]',
+    badgeClass: 'bg-[#E8B858]/20 border-[#E8B858]/40 text-[#7A5412]',
   },
   water: {
     emoji: '💧',
     label: 'Hydration',
     route: 'wellness',
     routeLabel: 'Open Wellness',
-    badgeClass: 'bg-[#E6F1F6] border-[#4A7D95]/28 text-[#285063]',
+    badgeClass: 'bg-[#3DA9FC]/14 border-[#3DA9FC]/32 text-[#165D93]',
   },
   sleep: {
     emoji: '🌙',
-    label: 'Wellness · Sleep',
+    label: 'Sleep',
     route: 'wellness',
     routeLabel: 'Open Wellness',
-    badgeClass: 'bg-[#EDE9F5] border-[#6E608D]/28 text-[#423859]',
+    badgeClass: 'bg-[#6E608D]/14 border-[#6E608D]/28 text-[#423859]',
   },
   note: {
     emoji: '📝',
-    label: 'Notes',
+    label: 'Note',
     route: 'notes',
     routeLabel: 'Open Notes',
-    badgeClass: 'bg-[#F3E8D6] border-[#292A24]/18 text-[#3E3B33]',
+    badgeClass: 'bg-[#292A24]/8 border-[#292A24]/18 text-[#292A24]',
   },
   habit: {
     emoji: '🔥',
-    label: 'Habits',
+    label: 'Habit',
     route: 'habits',
     routeLabel: 'Open Habits',
-    badgeClass: 'bg-[#FBEAD8] border-[#C94F32]/22 text-[#8E3B1F]',
+    badgeClass: 'bg-[#D96B43]/12 border-[#D96B43]/25 text-[#9B4323]',
   },
   reading: {
     emoji: '📖',
     label: 'Library',
     route: 'library',
     routeLabel: 'Open Library',
-    badgeClass: 'bg-[#E7EFE8] border-[#3C5541]/25 text-[#2E4532]',
+    badgeClass: 'bg-[#E8B858]/22 border-[#E8B858]/42 text-[#745112]',
   },
 };
 
@@ -215,9 +215,9 @@ function inferEventCategory(title: string): string {
 }
 
 function splitSegments(input: string): string[] {
-  // Split on commas NOT inside numbers (like 5,000) or standalone " and "
+  // Split on commas (NOT inside numbers like 5,000), semicolons, or standalone " and "
   return input
-    .split(/(?<!\d),(?!\d)|\s+and\s+/i)
+    .split(/(?<!\d),(?!\d)|;|\s+and\s+/i)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -315,8 +315,10 @@ function parseSegment(segment: string, habits: Habit[], glassSizeMl: number): Pa
     };
   }
 
-  // 4. READING ("read 15 pages", "reading 20 pgs")
-  const readMatch = lower.match(/\b(?:read|reading|finished)\s+(\d+)\s*(?:pages?|pgs?|p)\b/);
+  // 4. READING ("read 15 pages", "15 pages read", "finish 20 pages")
+  const readMatch =
+    lower.match(/\b(?:read|reading|finished|finish)\s+(\d+)\s*(?:pages?|pgs?|p)\b/) ||
+    lower.match(/\b(\d+)\s*(?:pages?|pgs?)\s+(?:read|finished|done)\b/);
   if (readMatch) {
     const pages = Math.max(1, parseInt(readMatch[1], 10));
     return {
@@ -331,8 +333,10 @@ function parseSegment(segment: string, habits: Habit[], glassSizeMl: number): Pa
     };
   }
 
-  // 5. HABIT CHECK-OFF ("done meditation", "completed workout", "habit: ...")
-  const habitPrefix = segment.match(/^(?:done|completed?|did|checked? off|habit:)\s+(.+)$/i);
+  // 5. HABIT CHECK-OFF ("done meditation", "meditation checked", "journal done", "habit: ...")
+  const habitPrefix =
+    segment.match(/^(?:done|completed?|did|checked? off|habit:)\s+(.+)$/i) ||
+    segment.match(/^(.+?)\s+(?:done|checked|completed)$/i);
   if (habitPrefix) {
     const phrase = habitPrefix[1].trim();
     const matched = habits.find(
@@ -499,7 +503,7 @@ export function describeParsedItem(item: ParsedChatItem, currency: CurrencyCode 
     case 'task':
       return `"${item.title}" · ${item.dateLabel}`;
     case 'water':
-      return `${item.waterMl ?? 250} ml water`;
+      return `${item.waterGlasses ?? 1} ${(item.waterGlasses ?? 1) === 1 ? 'glass' : 'glasses'} (${item.waterMl ?? 250}ml)`;
     case 'sleep':
       return `${item.sleepHours ?? 7}h sleep`;
     case 'reading':

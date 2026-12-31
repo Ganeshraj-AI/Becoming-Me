@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Check, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Check, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { getTodayISO, uid } from '../../utils/format';
 import { loadWaterSettings } from '../../utils/waterSettings';
 import {
   CAPTURE_TYPE_META,
-  EXAMPLE_CHIPS,
   describeParsedItem,
   formatCurrencyCompact,
   parseQuickCaptureChat,
@@ -19,6 +18,8 @@ import { cn } from '../../utils/cn';
 interface ExecutedAction {
   id: string;
   label: string;
+  emoji: string;
+  badgeClass: string;
   route: RouteId;
   routeLabel: string;
   undo: () => void;
@@ -38,6 +39,37 @@ interface QuickCaptureChatProps {
   onInitialConsumed?: () => void;
 }
 
+const GUIDE_CARDS: { emoji: string; title: string; subtitle: string; sample: string; bg: string }[] = [
+  {
+    emoji: '☕',
+    title: 'Spent on something?',
+    subtitle: "try 'coffee 20'",
+    sample: 'coffee 20',
+    bg: 'bg-[#FDF6EE] hover:bg-[#F7EAE0]',
+  },
+  {
+    emoji: '💧',
+    title: 'Quick wellness?',
+    subtitle: "try '2 glasses water, slept 7.5h'",
+    sample: '2 glasses water, slept 7.5h',
+    bg: 'bg-[#F0F7FD] hover:bg-[#E4F0FA]',
+  },
+  {
+    emoji: '📅',
+    title: 'Plan ahead?',
+    subtitle: "try 'gym tomorrow at 7am'",
+    sample: 'gym tomorrow at 7am',
+    bg: 'bg-[#F2F6F1] hover:bg-[#E6EFE4]',
+  },
+  {
+    emoji: '📖',
+    title: 'Tiny win?',
+    subtitle: "try 'read 15 pages, done meditation'",
+    sample: 'read 15 pages, done meditation',
+    bg: 'bg-[#FCF7E8] hover:bg-[#F6ECD2]',
+  },
+];
+
 const ALL_TYPES: ChatCaptureType[] = [
   'expense',
   'income',
@@ -49,6 +81,16 @@ const ALL_TYPES: ChatCaptureType[] = [
   'habit',
   'reading',
 ];
+
+const SeedlingDoodle: React.FC = () => (
+  <svg viewBox="0 0 28 28" className="w-7 h-7 shrink-0 text-[#607A56]" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M14 23V12" />
+    <path d="M14 14C14 9.5 10.5 6.5 5.5 6.5C5.5 11.5 8.5 14.5 14 14Z" fill="#607A56" fillOpacity="0.16" />
+    <path d="M14 12.5C14 8.5 17 5.5 22 5.5C22 10 19 13 14 12.5Z" fill="#607A56" fillOpacity="0.22" />
+    <path d="M10.5 23.5C12 22.8 16 22.8 17.5 23.5" opacity="0.55" />
+    <circle cx="20" cy="18.5" r="0.9" fill="#E8B858" stroke="none" />
+  </svg>
+);
 
 export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
   open,
@@ -81,9 +123,8 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
   const [input, setInput] = useState('');
   const [typeOverrides, setTypeOverrides] = useState<Record<number, ChatCaptureType>>({});
   const [removedIndices, setRemovedIndices] = useState<Set<number>>(new Set());
-  const [history, setHistory] = useState<ChatTurn[]>([]);
+  const [lastTurn, setLastTurn] = useState<ChatTurn | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const scrollEndRef = useRef<HTMLDivElement>(null);
   const currency = state.profile.currency;
 
   const glassSizeMl = useMemo(
@@ -99,7 +140,7 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
     }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 120);
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 140);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -110,10 +151,6 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
       window.removeEventListener('keydown', onKey);
     };
   }, [open, initialInput, onClose, onInitialConsumed]);
-
-  useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [history.length]);
 
   const rawParsed = useMemo(
     () => parseQuickCaptureChat(input, state.habits, glassSizeMl),
@@ -127,10 +164,7 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
         const override = typeOverrides[idx];
         if (!override || override === item.type) return { item, idx };
         const meta = CAPTURE_TYPE_META[override];
-        return {
-          item: { ...item, type: override, route: meta.route },
-          idx,
-        };
+        return { item: { ...item, type: override, route: meta.route }, idx };
       })
       .filter((x): x is { item: ParsedChatItem; idx: number } => Boolean(x));
   }, [rawParsed, typeOverrides, removedIndices]);
@@ -159,7 +193,9 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
         });
         return {
           id: uid('act'),
-          label: `Added ${formatCurrencyCompact(amt, currency)} "${item.title}" to Finance`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Finance • ${item.title} • ${formatCurrencyCompact(amt, currency)}`,
           route: 'finance',
           routeLabel: meta.routeLabel,
           undo: () => deleteTransaction(created.id),
@@ -178,7 +214,9 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
         });
         return {
           id: uid('act'),
-          label: `Logged +${formatCurrencyCompact(amt, currency)} income ("${item.title}")`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Income • ${item.title} • +${formatCurrencyCompact(amt, currency)}`,
           route: 'finance',
           routeLabel: meta.routeLabel,
           undo: () => deleteTransaction(created.id),
@@ -191,12 +229,14 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
           startTime: item.startTime || '09:00',
           endTime: item.endTime || '10:00',
           category: (item.category as 'Personal' | 'Work' | 'Health' | 'Social' | 'Learning' | 'Routine' | 'Travel') || 'Personal',
-          color: '#5C7B8E',
+          color: '#607A56',
           recurrence: 'none',
         });
         return {
           id: uid('act'),
-          label: `Scheduled "${item.title}" (${item.dateLabel})`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Calendar • ${item.title} (${item.dateLabel})`,
           route: 'calendar',
           routeLabel: meta.routeLabel,
           undo: () => deleteEvent(created.id),
@@ -204,11 +244,14 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
       }
       case 'water': {
         const ml = item.waterMl ?? glassSizeMl;
+        const glasses = item.waterGlasses ?? Math.max(1, Math.round(ml / Math.max(50, glassSizeMl)));
         const prevIds = new Set(state.waterLogs.map((w) => w.id));
         addWaterLog(ml);
         return {
           id: uid('act'),
-          label: `Logged ${ml} ml water`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Hydration • ${glasses} ${glasses === 1 ? 'glass' : 'glasses'} (${ml}ml)`,
           route: 'wellness',
           routeLabel: meta.routeLabel,
           undo: () => {
@@ -220,12 +263,13 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
       }
       case 'sleep': {
         const hours = item.sleepHours ?? 7;
-        const mins = Math.round(hours * 60);
         const prevSleep = state.sleepLogs.find((s) => s.date === item.date);
-        saveSleepLog('23:00', '06:30', mins, 4, item.date);
+        saveSleepLog('23:00', '06:30', Math.round(hours * 60), 4, item.date);
         return {
           id: uid('act'),
-          label: `Logged ${hours}h sleep`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Sleep • ${hours}h`,
           route: 'wellness',
           routeLabel: meta.routeLabel,
           undo: () => {
@@ -249,7 +293,9 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
         });
         return {
           id: uid('act'),
-          label: `Saved note "${item.title}"`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Note • ${item.title}`,
           route: 'notes',
           routeLabel: meta.routeLabel,
           undo: () => deleteNote(created.id),
@@ -262,9 +308,9 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
           if (!alreadyDone) toggleHabitLog(item.habitId, today);
           return {
             id: uid('act'),
-            label: alreadyDone
-              ? `"${item.title}" was already checked today`
-              : `Checked off habit "${item.title}"`,
+            emoji: meta.emoji,
+            badgeClass: meta.badgeClass,
+            label: alreadyDone ? `Habit • ${item.title} (already done)` : `Habit • ${item.title} checked`,
             route: 'habits',
             routeLabel: meta.routeLabel,
             undo: () => {
@@ -275,14 +321,16 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
         const created = addHabit({
           title: item.title,
           category: 'Wellness',
-          color: '#54745A',
+          color: '#607A56',
           scheduleType: 'daily',
           targetDays: [0, 1, 2, 3, 4, 5, 6],
           archived: false,
         });
         return {
           id: uid('act'),
-          label: `Added habit "${item.title}"`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Habit • added "${item.title}"`,
           route: 'habits',
           routeLabel: meta.routeLabel,
           undo: () => deleteHabit(created.id),
@@ -303,7 +351,9 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
           });
           return {
             id: uid('act'),
-            label: `No active book yet — saved ${pages} pages as a note`,
+            emoji: meta.emoji,
+            badgeClass: meta.badgeClass,
+            label: `Library • saved ${pages} pages note`,
             route: 'library',
             routeLabel: meta.routeLabel,
             undo: () => deleteNote(created.id),
@@ -314,7 +364,9 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
         logReadingSession(activeBook.id, pages);
         return {
           id: uid('act'),
-          label: `Logged +${pages} pages in "${activeBook.title}"`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Library • +${pages} pages in "${activeBook.title}"`,
           route: 'library',
           routeLabel: meta.routeLabel,
           undo: () => updateBook(activeBook.id, { currentPage: prevPage, status: prevStatus }),
@@ -336,7 +388,9 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
         });
         return {
           id: uid('act'),
-          label: `Added task "${item.title}" (${item.dateLabel})`,
+          emoji: meta.emoji,
+          badgeClass: meta.badgeClass,
+          label: `Task • ${item.title} (${item.dateLabel})`,
           route: 'tasks',
           routeLabel: meta.routeLabel,
           undo: () => deleteTask(created.id),
@@ -349,255 +403,277 @@ export const QuickCaptureChat: React.FC<QuickCaptureChatProps> = ({
     e.preventDefault();
     if (!input.trim() || previewItems.length === 0) return;
 
+    try {
+      navigator.vibrate?.(10);
+    } catch {
+      // ignore unsupported environments
+    }
+
     const actions = previewItems.map(({ item }) => executeItem(item));
-    setHistory((prev) => [
-      ...prev,
-      {
-        id: uid('turn'),
-        raw: input.trim(),
-        actions,
-      },
-    ]);
+    setLastTurn({ id: uid('turn'), raw: input.trim(), actions });
     handleInputChange('');
   };
 
-  const handleUndoTurn = (turnId: string) => {
-    const turn = history.find((t) => t.id === turnId);
-    if (!turn || turn.undone) return;
-    turn.actions.forEach((a) => a.undo());
-    setHistory((prev) => prev.map((t) => (t.id === turnId ? { ...t, undone: true } : t)));
-    notify('Undone', 'Reversed the last quick capture turn.', 'info');
+  const handleUndo = () => {
+    if (!lastTurn || lastTurn.undone) return;
+    lastTurn.actions.forEach((a) => a.undo());
+    setLastTurn((prev) => (prev ? { ...prev, undone: true } : null));
+    notify('Undone', 'Rolled back your last Pocket Desk capture.', 'info');
   };
+
+  const showGuide = !lastTurn && input.trim().length < 4;
 
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-5">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-6 pb-[calc(env(safe-area-inset-bottom)+4rem)] sm:pb-6">
+          {/* Warm blurred backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-[#292A24]/45 backdrop-blur-[3px]"
+            className="absolute inset-0 bg-[#292A24]/20 backdrop-blur-[4px]"
           />
 
+          {/* Morphing Pocket Desk Card */}
           <motion.div
-            initial={{ opacity: 0, y: 40, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 40, scale: 0.98 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+            layoutId="quick-capture-shell"
+            transition={{ type: 'spring', stiffness: 320, damping: 28 }}
             role="dialog"
             aria-modal="true"
-            aria-label="Quick Capture Command Chat"
-            className="relative w-full max-w-2xl h-[92dvh] sm:h-[82dvh] paper-texture rounded-t-3xl sm:rounded-[28px] border-t border-x sm:border border-[#292A24]/16 shadow-[0_28px_70px_rgba(41,42,36,0.28)] flex flex-col overflow-hidden"
+            aria-label="Pocket Desk Quick Capture"
+            className="relative w-full max-w-[660px] bg-[#FDFBF7] border border-[#EAE4D8] rounded-t-[28px] sm:rounded-[28px] shadow-[0_24px_64px_rgba(41,42,36,0.18)] overflow-hidden flex flex-col max-h-[82dvh]"
           >
             {/* Header */}
-            <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#292A24]/10 bg-[#F3E8D6]/80">
-              <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Back to Home"
-                  className="w-9 h-9 rounded-full bg-[#FBF5EA] border border-[#292A24]/14 flex items-center justify-center text-[#292A24] hover:border-[#C94F32] transition-colors shrink-0"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
+            <div className="flex items-start justify-between gap-3 px-6 pt-6 pb-4">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <SeedlingDoodle />
                 <div className="min-w-0">
-                  <h2 className="font-editorial text-2xl font-bold text-[#292A24] leading-none flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-[#C94F32] fill-[#C94F32]" />
-                    Quick Capture<span className="text-[#C94F32]">.</span>
+                  <h2 className="font-editorial text-[26px] sm:text-[30px] font-bold text-[#292A24] leading-none tracking-tight">
+                    what&apos;s on your mind?
                   </h2>
-                  <p className="font-script text-[18px] text-[#5E594D] leading-none mt-1 truncate">
-                    Write naturally — every word finds its room.
+                  <p className="font-script text-[20px] text-[#6E685C] leading-none mt-1">
+                    jot anything — every word has value
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Quick Capture"
-                className="w-9 h-9 rounded-full hover:bg-[#292A24]/8 flex items-center justify-center text-[#5E594D] hover:text-[#292A24] transition-colors shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
+
+              <div className="flex items-center gap-2 shrink-0 pt-0.5">
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#7E786B]">
+                  <kbd className="px-2 py-0.5 rounded-md bg-[#F3EFE6] border border-[#E2DACB] text-[10.5px] font-semibold text-[#5E594D] shadow-xs">
+                    Esc
+                  </kbd>
+                  to close
+                </span>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close Pocket Desk"
+                  className="w-8 h-8 rounded-full hover:bg-[#292A24]/8 flex items-center justify-center text-[#5E594D] hover:text-[#292A24] transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            {/* Chat / Onboarding Body */}
-            <div className="flex-1 overflow-y-auto touch-scroll px-4 sm:px-6 py-5 space-y-4">
-              {history.length === 0 ? (
-                <div className="space-y-4">
-                  <div className="rounded-2xl bg-[#FBF5EA]/90 border border-[#292A24]/12 p-4 sm:p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#C94F32]">
-                        How to write
+            {/* Scrollable Body: Celebration / Live Pills / Guide */}
+            <div className="flex-1 overflow-y-auto touch-scroll px-6 pb-4 space-y-4">
+              {/* Celebratory Confirmation State */}
+              <AnimatePresence mode="wait">
+                {lastTurn && (
+                  <motion.div
+                    key={lastTurn.id}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    className="space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[13px] font-semibold text-[#292A24]">
+                        {lastTurn.undone
+                          ? 'Batch undone.'
+                          : `All tucked away — ${lastTurn.actions.length} ${lastTurn.actions.length === 1 ? 'thing' : 'things'} updated!`}
                       </p>
-                      <span className="text-[11px] text-[#7E786B]">Tap any chip to try</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {EXAMPLE_CHIPS.map((chip) => (
+                      {!lastTurn.undone && (
                         <button
-                          key={chip.text}
+                          type="button"
+                          onClick={handleUndo}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#7E786B] hover:text-[#D96B43] transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Undo
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {lastTurn.actions.map((act) => (
+                        <button
+                          key={act.id}
                           type="button"
                           onClick={() => {
-                            handleInputChange(chip.text);
-                            inputRef.current?.focus();
+                            setActiveRoute(act.route);
+                            onClose();
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#F3E8D6]/80 hover:bg-[#EAD7BC] border border-[#292A24]/12 px-3 py-1.5 text-xs text-[#292A24] transition-colors"
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer',
+                            lastTurn.undone
+                              ? 'border-[#292A24]/12 text-[#7E786B] line-through bg-[#F3EFE6]/60'
+                              : act.badgeClass
+                          )}
                         >
-                          <span className="font-medium">{chip.text}</span>
-                          <span className="text-[10px] text-[#7E786B]">→ {chip.target}</span>
+                          <span aria-hidden="true">{act.emoji}</span>
+                          <span>{act.label}</span>
+                          {!lastTurn.undone && (
+                            <span className="inline-flex items-center gap-0.5 text-[10.5px] opacity-80 ml-0.5">
+                              <Check className="w-3 h-3" /> {act.routeLabel} →
+                            </span>
+                          )}
                         </button>
                       ))}
                     </div>
-                    <p className="text-[11.5px] text-[#5E594D] pt-1 border-t border-dashed border-[#292A24]/12">
-                      Chain multiple items with commas or <strong>and</strong> — e.g.{' '}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Live Word-by-Word Preview Pills */}
+              {previewItems.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[13px] font-semibold text-[#292A24]">
+                    I&apos;ll neatly tuck this away:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <AnimatePresence mode="popLayout">
+                      {previewItems.map(({ item, idx }) => {
+                        const meta = CAPTURE_TYPE_META[item.type];
+                        return (
+                          <motion.div
+                            key={`${idx}-${item.type}`}
+                            layout
+                            initial={{ opacity: 0, scale: 0.9, y: 6 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.9 }}
+                            transition={{ duration: 0.16 }}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-full border pl-3 pr-1.5 py-1.5 text-xs font-medium',
+                              meta.badgeClass
+                            )}
+                          >
+                            <span aria-hidden="true">{meta.emoji}</span>
+                            <select
+                              value={item.type}
+                              onChange={(e) =>
+                                setTypeOverrides((prev) => ({
+                                  ...prev,
+                                  [idx]: e.target.value as ChatCaptureType,
+                                }))
+                              }
+                              aria-label="Change capture type"
+                              className="bg-transparent font-semibold text-xs focus:outline-none cursor-pointer"
+                            >
+                              {ALL_TYPES.map((t) => (
+                                <option key={t} value={t}>
+                                  {CAPTURE_TYPE_META[t].label}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="opacity-65">•</span>
+                            <span className="truncate max-w-[190px]">
+                              {describeParsedItem(item, currency)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRemovedIndices((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(idx);
+                                  return next;
+                                })
+                              }
+                              aria-label="Dismiss item"
+                              className="p-0.5 rounded-full hover:bg-black/10 transition-colors cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </motion.div>
+                        );
+                      })}
+                    </AnimatePresence>
+                  </div>
+                </div>
+              )}
+
+              {/* HOW TO WRITE — 4 Pastel Example Cards */}
+              {showGuide && (
+                <div className="rounded-2xl bg-[#F5F1E8]/80 border border-[#EAE4D8] p-4 space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2 px-0.5">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#6E685C]">
+                      How to write
+                    </span>
+                    <span className="font-script text-[17px] text-[#7E786B]">
+                      tap a card to fill
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {GUIDE_CARDS.map((card) => (
                       <button
+                        key={card.title}
                         type="button"
                         onClick={() => {
-                          handleInputChange('coffee 20, 2 glasses water, gym tomorrow at 7am');
+                          handleInputChange(card.sample);
                           inputRef.current?.focus();
                         }}
-                        className="underline text-[#C94F32] font-medium"
+                        className={cn(
+                          'flex items-start gap-2.5 rounded-xl border border-[#292A24]/8 px-3.5 py-2.5 text-left transition-colors cursor-pointer',
+                          card.bg
+                        )}
                       >
-                        coffee 20, 2 glasses water, gym tomorrow at 7am
+                        <span className="text-lg leading-none pt-0.5 shrink-0" aria-hidden="true">
+                          {card.emoji}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#292A24] leading-snug">
+                            {card.title}
+                          </p>
+                          <p className="text-[11px] text-[#6E685C] leading-snug mt-0.5 truncate">
+                            {card.subtitle}
+                          </p>
+                        </div>
                       </button>
-                    </p>
+                    ))}
                   </div>
                 </div>
-              ) : (
-                history.map((turn) => (
-                  <div key={turn.id} className="space-y-2.5">
-                    {/* User message bubble */}
-                    <div className="flex justify-end">
-                      <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-[#292A24] text-[#F8F0E2] px-4 py-2.5 text-sm shadow-sm">
-                        {turn.raw}
-                      </div>
-                    </div>
-
-                    {/* Confirmation reply bubble */}
-                    <div className="flex justify-start">
-                      <div className="max-w-[92%] rounded-2xl rounded-tl-sm bg-[#FBF5EA] border border-[#292A24]/12 px-4 py-3 space-y-2 shadow-xs">
-                        <div className="flex flex-wrap gap-2">
-                          {turn.actions.map((act) => (
-                            <button
-                              key={act.id}
-                              type="button"
-                              onClick={() => {
-                                setActiveRoute(act.route);
-                                onClose();
-                              }}
-                              className={cn(
-                                'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium text-left transition-colors',
-                                turn.undone
-                                  ? 'border-[#292A24]/12 text-[#7E786B] line-through bg-[#F3E8D6]/40'
-                                  : 'border-[#54745A]/30 bg-[#E7EFE8]/75 text-[#2C4530] hover:bg-[#D9E7DB]'
-                              )}
-                            >
-                              <Check className="w-3.5 h-3.5 shrink-0" />
-                              <span>{act.label}</span>
-                              {!turn.undone && (
-                                <span className="text-[10.5px] opacity-75">→ {act.routeLabel}</span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                        {!turn.undone ? (
-                          <button
-                            type="button"
-                            onClick={() => handleUndoTurn(turn.id)}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#7E786B] hover:text-[#C94F32] transition-colors"
-                          >
-                            <RotateCcw className="w-3 h-3" /> Undo
-                          </button>
-                        ) : (
-                          <p className="text-[11px] text-[#7E786B] italic">Undone</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))
               )}
-              <div ref={scrollEndRef} />
             </div>
 
-            {/* Live Word-by-Word Preview Chips + Sticky Input */}
-            <div className="shrink-0 border-t border-[#292A24]/10 bg-[#F3E8D6]/85 px-4 sm:px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] sm:pb-4 space-y-2.5">
-              {previewItems.length > 0 && (
-                <div className="flex flex-wrap gap-2 max-h-28 overflow-y-auto">
-                  {previewItems.map(({ item, idx }) => {
-                    const meta = CAPTURE_TYPE_META[item.type];
-                    return (
-                      <div
-                        key={idx}
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full border pl-2.5 pr-1.5 py-1 text-[11.5px] font-medium',
-                          meta.badgeClass
-                        )}
-                      >
-                        <span aria-hidden="true">{meta.emoji}</span>
-                        <select
-                          value={item.type}
-                          onChange={(e) =>
-                            setTypeOverrides((prev) => ({
-                              ...prev,
-                              [idx]: e.target.value as ChatCaptureType,
-                            }))
-                          }
-                          aria-label="Change capture type"
-                          className="bg-transparent font-semibold text-[11px] focus:outline-none cursor-pointer"
-                        >
-                          {ALL_TYPES.map((t) => (
-                            <option key={t} value={t}>
-                              {CAPTURE_TYPE_META[t].label}
-                            </option>
-                          ))}
-                        </select>
-                        <span className="opacity-70">•</span>
-                        <span className="truncate max-w-[160px]">
-                          {describeParsedItem(item, currency)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRemovedIndices((prev) => {
-                              const next = new Set(prev);
-                              next.add(idx);
-                              return next;
-                            })
-                          }
-                          aria-label="Remove parsed item"
-                          className="p-0.5 rounded-full hover:bg-black/10"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
+            {/* Bottom Input Field */}
+            <div className="px-6 pt-1 pb-5 space-y-2">
               <form
                 onSubmit={handleSend}
-                className="flex items-center gap-2.5 rounded-full bg-[#FBF5EA] border border-[#292A24]/18 px-4 py-2 focus-within:border-[#C94F32] focus-within:ring-4 focus-within:ring-[#C94F32]/10 transition-all"
+                className="flex items-center gap-2 rounded-2xl bg-white border border-[#EAE4D8] px-3.5 py-2 shadow-[0_2px_10px_rgba(41,42,36,0.04)] focus-within:border-[#607A56]/60 focus-within:ring-4 focus-within:ring-[#607A56]/10 transition-all"
               >
-                <Sparkles className="w-4 h-4 text-[#C94F32] shrink-0" />
+                <Sparkles className="w-4 h-4 text-[#D96B43] shrink-0" />
                 <input
                   ref={inputRef}
                   type="text"
                   value={input}
                   onChange={(e) => handleInputChange(e.target.value)}
-                  placeholder='Try "coffee 20, 2 glasses water, gym tomorrow 7am"'
-                  className="flex-1 bg-transparent text-[16px] sm:text-[14px] text-[#292A24] placeholder:text-[#7E786B] focus:outline-none min-w-0"
+                  placeholder="coffee 20, 2 glasses water, gym tomorrow 7am, read 15 pages"
+                  className="flex-1 bg-transparent text-[16px] sm:text-[14px] text-[#292A24] placeholder:text-[#8E877A] focus:outline-none min-w-0"
                 />
                 <button
                   type="submit"
                   disabled={!input.trim() || previewItems.length === 0}
-                  aria-label="Send quick capture"
-                  className="w-10 h-10 rounded-full bg-[#292A24] text-[#F8F0E2] flex items-center justify-center shrink-0 hover:bg-[#C94F32] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="Save to your day"
+                  aria-label="Save to your day"
+                  className="w-9 h-9 rounded-xl bg-[#4E3B2E] text-[#FDFBF7] flex items-center justify-center shrink-0 hover:bg-[#D96B43] transition-colors disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
+              <p className="text-center font-sans text-[11px] italic text-[#7E786B]">
+                All items instantly updated across your planner · Tap any pill to edit type
+              </p>
             </div>
           </motion.div>
         </div>

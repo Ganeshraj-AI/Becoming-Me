@@ -1711,18 +1711,20 @@ export const HomePage: React.FC = () => {
         {/* ROW 3: Quick Capture + Streak & Level */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center pt-1">
           <div className="lg:col-span-8 relative">
-            <button
+            <motion.button
               type="button"
               id="quick-capture-input"
+              layoutId="quick-capture-shell"
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
               onClick={() => setChatOpen(true)}
-              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full bg-[#FBF5EA] border border-[#292A24]/16 hover:border-[#C94F32]/60 hover:bg-[#FFFDF8] focus:outline-none focus:border-[#C94F32] focus:ring-4 focus:ring-[#C94F32]/10 transition-all text-left cursor-pointer"
+              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full bg-[#FBF5EA] border border-[#292A24]/16 hover:border-[#C94F32]/60 hover:bg-[#FFFDF8] focus:outline-none focus:border-[#C94F32] focus:ring-4 focus:ring-[#C94F32]/10 transition-colors text-left cursor-pointer"
             >
               <Sparkles className="w-4 h-4 text-[#C94F32] fill-[#C94F32] shrink-0" />
               <span className="flex-1 text-[13.5px] text-[#7E786B] truncate min-w-0">
-                {captureInput || 'Quick capture chat... e.g. "coffee 20, 2 glasses water, gym tomorrow 7am"'}
+                {captureInput || 'Quick capture... e.g. "Gym tomorrow at 7, coffee ₹150"'}
               </span>
               <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F3E8D6] border border-[#292A24]/10 text-[10.5px] font-semibold text-[#5E594D] shrink-0">
-                Command Chat
+                Pocket Desk
               </span>
               <span
                 className="w-9 h-9 rounded-full bg-[#292A24] text-[#F8F0E2] flex items-center justify-center shrink-0"
@@ -1730,7 +1732,7 @@ export const HomePage: React.FC = () => {
               >
                 <ArrowRight className="w-4 h-4" />
               </span>
-            </button>
+            </motion.button>
 
             {/* Confirmation popover when natural-language parsing needs confirmation */}
             <AnimatePresence>
