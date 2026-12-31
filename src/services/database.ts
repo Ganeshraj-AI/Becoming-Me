@@ -966,4 +966,341 @@ export const db = {
       );
     if (settingsErr) throw settingsErr;
   },
+
+  async importWorkspace(userId: string, backup: AppState) {
+    const sb = requireClient();
+
+    if (backup.profile) {
+      await db.saveProfile(userId, backup.profile);
+    }
+
+    if (backup.tasks?.length) {
+      const { error } = await sb.from('tasks').upsert(
+        backup.tasks.map((t) => ({
+          id: t.id,
+          user_id: userId,
+          title: t.title,
+          description: t.description ?? null,
+          due_date: t.dueDate,
+          priority: t.priority,
+          category: t.category,
+          tags: t.tags || [],
+          list_name: t.listName,
+          completed: Boolean(t.completed),
+          completed_at: t.completedAt ?? null,
+          is_focus_priority: Boolean(t.isFocusPriority),
+          focus_order: t.focusOrder ?? null,
+          recurrence: t.recurrence || 'none',
+          calendar_event_id: t.calendarEventId ?? null,
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+
+      const allSubtasks = backup.tasks.flatMap((t) =>
+        (t.subtasks || []).map((s, idx) => ({
+          id: s.id,
+          user_id: userId,
+          task_id: t.id,
+          title: s.title,
+          completed: Boolean(s.completed),
+          sort_order: idx,
+        }))
+      );
+      if (allSubtasks.length) {
+        const { error: stErr } = await sb.from('task_subtasks').upsert(allSubtasks, { onConflict: 'id' });
+        if (stErr) throw stErr;
+      }
+    }
+
+    if (backup.events?.length) {
+      const { error } = await sb.from('calendar_events').upsert(
+        backup.events.map((ev) => ({
+          id: ev.id,
+          user_id: userId,
+          title: ev.title,
+          description: ev.description ?? null,
+          event_date: ev.date,
+          start_time: ev.startTime,
+          end_time: ev.endTime,
+          all_day: Boolean(ev.allDay),
+          category: ev.category,
+          color: ev.color,
+          recurrence: ev.recurrence || 'none',
+          reminder_minutes: ev.reminderMinutes ?? null,
+          completed: Boolean(ev.completed),
+          location: ev.location ?? null,
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.habits?.length) {
+      const { error } = await sb.from('habits').upsert(
+        backup.habits.map((h) => ({
+          id: h.id,
+          user_id: userId,
+          title: h.title,
+          description: h.description ?? null,
+          category: h.category,
+          color: h.color,
+          schedule_type: h.scheduleType,
+          target_days: h.targetDays || [0, 1, 2, 3, 4, 5, 6],
+          archived: Boolean(h.archived),
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+
+      const allLogs = backup.habits.flatMap((h) =>
+        Object.entries(h.logs || {})
+          .filter(([, done]) => Boolean(done))
+          .map(([logDate]) => ({
+            user_id: userId,
+            habit_id: h.id,
+            log_date: logDate,
+            completed: true,
+          }))
+      );
+      if (allLogs.length) {
+        const { error: logErr } = await sb
+          .from('habit_logs')
+          .upsert(allLogs, { onConflict: 'habit_id,log_date' });
+        if (logErr) throw logErr;
+      }
+    }
+
+    if (backup.transactions?.length) {
+      const { error } = await sb.from('transactions').upsert(
+        backup.transactions.map((tx) => ({
+          id: tx.id,
+          user_id: userId,
+          title: tx.title,
+          type: tx.type,
+          amount: tx.amount,
+          category: tx.category,
+          tx_date: tx.date,
+          payment_method: tx.paymentMethod,
+          notes: tx.notes ?? null,
+          recurring: Boolean(tx.recurring),
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.budgets?.length) {
+      const { error } = await sb.from('budgets').upsert(
+        backup.budgets.map((b) => ({
+          user_id: userId,
+          category: b.category,
+          monthly_limit: b.limit,
+        })),
+        { onConflict: 'user_id,category' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.savingsGoals?.length) {
+      const { error } = await sb.from('savings_goals').upsert(
+        backup.savingsGoals.map((sg) => ({
+          id: sg.id,
+          user_id: userId,
+          title: sg.title,
+          target_amount: sg.targetAmount,
+          current_amount: sg.currentAmount,
+          target_date: sg.targetDate || null,
+          color: sg.color,
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.journalEntries?.length) {
+      const { error } = await sb.from('journal_entries').upsert(
+        backup.journalEntries.map((j) => ({
+          id: j.id,
+          user_id: userId,
+          entry_date: j.date,
+          title: j.title,
+          mood: j.mood,
+          gratitude: j.gratitude || [],
+          prompt: j.prompt || '',
+          content: j.content || '',
+          tags: j.tags || [],
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.books?.length) {
+      const { error } = await sb.from('books').upsert(
+        backup.books.map((b) => ({
+          id: b.id,
+          user_id: userId,
+          title: b.title,
+          author: b.author,
+          status: b.status,
+          total_pages: b.totalPages,
+          current_page: b.currentPage,
+          rating: b.rating ?? null,
+          cover_color: b.coverColor,
+          cover_image: b.coverImage ?? null,
+          genre: b.genre,
+          notes: b.notes ?? null,
+          highlights: b.highlights || [],
+          started_at: b.startedAt ?? null,
+          completed_at: b.completedAt ?? null,
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.notes?.length) {
+      const { error } = await sb.from('notes').upsert(
+        backup.notes.map((n) => ({
+          id: n.id,
+          user_id: userId,
+          title: n.title,
+          description: n.description ?? null,
+          content: n.content || '',
+          category: n.category,
+          tags: n.tags || [],
+          pinned: Boolean(n.pinned),
+          archived: Boolean(n.archived),
+          color: n.color || '#FBF5EA',
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.visionBoards?.length) {
+      const { error } = await sb.from('visions').upsert(
+        backup.visionBoards.map((v) => ({
+          id: v.id,
+          user_id: userId,
+          title: v.title,
+          category: v.category,
+          description: v.description ?? null,
+          items: v.items || [],
+        })),
+        { onConflict: 'id' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.weeklyReviews?.length) {
+      const { error } = await sb.from('weekly_reviews').upsert(
+        backup.weeklyReviews.map((w) => ({
+          user_id: userId,
+          week_start: w.weekStart,
+          best_moment: w.bestMoment || '',
+          what_went_well: w.whatWentWell || '',
+          what_could_improve: w.whatCouldImprove || '',
+          next_week_focus: w.nextWeekFocus || '',
+          energy_rating: w.energyRating ?? 4,
+          saved_at: w.savedAt || new Date().toISOString(),
+        })),
+        { onConflict: 'user_id,week_start' }
+      );
+      if (error) throw error;
+    }
+
+    if (backup.waterLogs?.length) {
+      const { error } = await sb.from('water_logs').upsert(
+        backup.waterLogs.map((w) => ({
+          id: w.id,
+          user_id: userId,
+          log_date: w.date,
+          amount_ml: w.amountMl,
+        })),
+        { onConflict: 'id' }
+      );
+      if (error && !isMissingTableError(error)) throw error;
+    }
+
+    if (backup.sleepLogs?.length) {
+      const { error } = await sb.from('sleep_logs').upsert(
+        backup.sleepLogs.map((s) => ({
+          id: s.id,
+          user_id: userId,
+          log_date: s.date,
+          bed_time: s.bedTime,
+          wake_time: s.wakeTime,
+          duration_minutes: s.durationMinutes,
+          quality: s.quality,
+        })),
+        { onConflict: 'user_id,log_date' }
+      );
+      if (error && !isMissingTableError(error)) throw error;
+    }
+
+    if (backup.meditationLogs?.length) {
+      const { error } = await sb.from('meditation_logs').upsert(
+        backup.meditationLogs.map((m) => ({
+          id: m.id,
+          user_id: userId,
+          log_date: m.date,
+          duration_minutes: m.durationMinutes,
+          pattern: m.pattern,
+          completed_cycles: m.completedCycles,
+        })),
+        { onConflict: 'id' }
+      );
+      if (error && !isMissingTableError(error)) throw error;
+    }
+
+    if (backup.xpEvents?.length) {
+      const { error } = await sb.from('xp_events').upsert(
+        backup.xpEvents.map((x) => ({
+          id: x.id,
+          user_id: userId,
+          event_key: x.eventKey,
+          source_type: x.sourceType,
+          source_id: x.sourceId,
+          xp_amount: x.xpAmount,
+          label: x.label,
+          occurred_on: x.occurredOn,
+        })),
+        { onConflict: 'user_id,event_key', ignoreDuplicates: true }
+      );
+      if (error && !isMissingTableError(error)) throw error;
+    }
+
+    if (backup.cycleSettings) {
+      await db.upsertCycleSettings(userId, backup.cycleSettings).catch((err) => {
+        if (!isMissingTableError(err as { code?: string; message?: string })) throw err;
+      });
+    }
+
+    if (backup.periodLogs?.length) {
+      const { error } = await sb.from('period_logs').upsert(
+        backup.periodLogs.map((p) => ({
+          id: p.id,
+          user_id: userId,
+          start_date: p.startDate,
+          end_date: p.endDate || null,
+          flow_intensity: p.flowIntensity || null,
+          symptoms: p.symptoms || [],
+          notes: p.notes ?? null,
+        })),
+        { onConflict: 'id' }
+      );
+      if (error && !isMissingTableError(error)) throw error;
+    }
+  },
 };
+
+function isMissingTableError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    Boolean(err.message && /does not exist|could not find the table/i.test(err.message))
+  );
+}

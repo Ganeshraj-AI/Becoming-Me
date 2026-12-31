@@ -3,7 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { Plus, RotateCcw, Star, Trash2, Check, Minus, CalendarHeart, Droplets, Moon, Wind } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { getTodayISO } from '../utils/format';
+import { useTodayISO } from '../hooks/useTodayISO';
+import { loadWaterSettings, saveWaterSettings } from '../utils/waterSettings';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
 import { CycleCareCard } from '../components/wellness/CycleCareCard';
@@ -43,13 +44,24 @@ function addMinutesToTime(timeHHMM: string, minsToAdd: number): string {
 
 export const WellnessPage: React.FC = () => {
   const { state, addWaterLog, deleteWaterLog, saveSleepLog, addMeditationLog, updateCycleSettings, notify } = useApp();
-  const today = getTodayISO();
+  const today = useTodayISO();
 
   // ===========================================================================
   // 1. WATER TRACKER — Pouring Pitcher & Ice Cubes
   // ===========================================================================
-  const [waterGoalGlasses, setWaterGoalGlasses] = useState(8);
-  const [glassSizeMl, setGlassSizeMl] = useState(250);
+  const [waterGoalGlasses, setWaterGoalGlasses] = useState(() => loadWaterSettings(state.profile.email).goalGlasses);
+  const [glassSizeMl, setGlassSizeMl] = useState(() => loadWaterSettings(state.profile.email).glassSizeMl);
+
+  useEffect(() => {
+    const loaded = loadWaterSettings(state.profile.email);
+    setWaterGoalGlasses(loaded.goalGlasses);
+    setGlassSizeMl(loaded.glassSizeMl);
+  }, [state.profile.email]);
+
+  const updateWaterGoal = (nextGoal: number) => {
+    setWaterGoalGlasses(nextGoal);
+    saveWaterSettings({ goalGlasses: nextGoal, glassSizeMl }, state.profile.email);
+  };
   const [isPouring, setIsPouring] = useState(false);
   const [pourCount, setPourCount] = useState(0);
   const [showMilestoneXp, setShowMilestoneXp] = useState(false);
@@ -64,7 +76,10 @@ export const WellnessPage: React.FC = () => {
   }, []);
 
   const todayWaterLogs = useMemo(
-    () => state.waterLogs.filter((w) => w.date === today),
+    () =>
+      state.waterLogs
+        .filter((w) => w.date === today)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
     [state.waterLogs, today]
   );
   const todayWaterTotal = todayWaterLogs.reduce((s, w) => s + w.amountMl, 0);
@@ -560,7 +575,7 @@ export const WellnessPage: React.FC = () => {
             </div>
             <select
               value={waterGoalGlasses}
-              onChange={(e) => setWaterGoalGlasses(Number(e.target.value))}
+              onChange={(e) => updateWaterGoal(Number(e.target.value))}
               className="text-[11px] px-2.5 py-1 rounded-full editorial-input shrink-0"
               title="Daily glass goal"
             >

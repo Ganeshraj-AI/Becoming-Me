@@ -68,7 +68,22 @@ export const WeeklyReviewPage: React.FC = () => {
     [anchorDate, scope]
   );
 
-  const storageKey = format(periodStart, 'yyyy-MM-dd');
+  const MONTHLY_KEY_YEAR_OFFSET = 1000;
+  const encodeReviewKey = (start: Date, reviewScope: 'weekly' | 'monthly'): string => {
+    if (reviewScope === 'weekly') return format(start, 'yyyy-MM-dd');
+    const shiftedYear = start.getFullYear() + MONTHLY_KEY_YEAR_OFFSET;
+    return `${String(shiftedYear).padStart(4, '0')}-${format(start, 'MM')}-01`;
+  };
+  const decodeReviewKey = (key: string): { scope: 'weekly' | 'monthly'; date: Date } => {
+    const year = parseInt(key.slice(0, 4), 10);
+    if (Number.isFinite(year) && year >= 2900) {
+      const month = Math.max(0, (parseInt(key.slice(5, 7), 10) || 1) - 1);
+      return { scope: 'monthly', date: new Date(year - MONTHLY_KEY_YEAR_OFFSET, month, 1) };
+    }
+    return { scope: 'weekly', date: parseISO(key) };
+  };
+
+  const storageKey = encodeReviewKey(periodStart, scope);
   const periodLabel =
     scope === 'weekly'
       ? `Week of ${format(periodStart, 'MMM d, yyyy')}`
@@ -243,11 +258,21 @@ export const WeeklyReviewPage: React.FC = () => {
   };
 
   const handleDownloadPoster = async () => {
-    if (!posterRef.current) return;
+    const node = posterRef.current;
+    if (!node) return;
     setExporting(true);
+    const prevWidth = node.style.width;
+    const prevHeight = node.style.height;
+    const prevMaxWidth = node.style.maxWidth;
     try {
+      // Lock export node to an exact 4:5 frame (540x675 @ 2x => 1080x1350 PNG)
+      node.style.width = '540px';
+      node.style.height = '675px';
+      node.style.maxWidth = 'none';
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const dataUrl = await toPng(posterRef.current, {
+      const dataUrl = await toPng(node, {
+        width: 540,
+        height: 675,
         pixelRatio: 2,
         cacheBust: true,
         skipAutoScale: true,
@@ -259,11 +284,14 @@ export const WeeklyReviewPage: React.FC = () => {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      notify('Review exported!', 'Saved your keepsake review card as a PNG.');
+      notify('Review exported!', 'Saved your 1080×1350 review card as a PNG.');
     } catch (err) {
       console.error('Review poster export failed:', err);
       notify('Export failed', 'Could not export the review image. Please try again.', 'error');
     } finally {
+      node.style.width = prevWidth;
+      node.style.height = prevHeight;
+      node.style.maxWidth = prevMaxWidth;
       setExporting(false);
     }
   };
@@ -568,15 +596,19 @@ export const WeeklyReviewPage: React.FC = () => {
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-[#4E4A40]">
                   {visiblePast.map((wr) => {
-                    const start = parseISO(wr.weekStart);
+                    const decoded = decodeReviewKey(wr.weekStart);
+                    const start = decoded.date;
                     const end = addDays(start, 6);
-                    const label = `${format(start, 'MMM d')} – ${format(end, 'MMM d')}`;
+                    const label =
+                      decoded.scope === 'monthly'
+                        ? format(start, 'MMMM yyyy')
+                        : `${format(start, 'MMM d')} – ${format(end, 'MMM d')}`;
                     return (
                       <button
                         key={wr.id}
                         type="button"
                         onClick={() => {
-                          setScope('weekly');
+                          setScope(decoded.scope);
                           setAnchorDate(start);
                         }}
                         className={cn(
@@ -654,10 +686,10 @@ export const WeeklyReviewPage: React.FC = () => {
             {/* Capturable Keepsake Poster */}
             <div
               ref={posterRef}
-              className="relative overflow-hidden rounded-[26px] bg-[#F6EFE2] p-5 shadow-2xl border border-[#292A24]/15"
+              className="relative overflow-hidden rounded-[26px] bg-[#F6EFE2] p-5 shadow-2xl border border-[#292A24]/15 aspect-[4/5] flex flex-col"
             >
               {/* Soft inner dashed border frame */}
-              <div className="relative rounded-[20px] border border-dashed border-[#292A24]/22 px-6 py-7 space-y-5 bg-[#F8F2E7]/85">
+              <div className="relative rounded-[20px] border border-dashed border-[#292A24]/22 px-6 py-7 space-y-5 bg-[#F8F2E7]/85 flex-1 overflow-hidden">
                 {/* Decorative corner botanical images */}
                 <img
                   src="/images/hero-lemons.jpg"
@@ -667,7 +699,7 @@ export const WeeklyReviewPage: React.FC = () => {
                 <img
                   src="/images/hero-lemons.jpg"
                   alt=""
-                  className="pointer-events-none select-none w-24 h-24 object-contain opacity-85 mix-blend-multiply absolute -bottom-2 -left-2 rotate-12"
+                  className="pointer-events-none select-none w-24 h-24 object-contain opacity-85 mix-blend-multiply absolute -bottom-2 -right-2 rotate-12 scale-x-[-1]"
                 />
 
                 {/* Poster Header */}

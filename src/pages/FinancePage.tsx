@@ -28,6 +28,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { formatCurrency, getTodayISO } from '../utils/format';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { Budget, SavingsGoal, Transaction, TransactionType } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
@@ -118,6 +119,12 @@ export const FinancePage: React.FC = () => {
   // Month switcher state
   const [selectedMonth, setSelectedMonth] = useState<Date>(() => new Date());
   const selectedMonthKey = format(selectedMonth, 'yyyy-MM');
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: 'budget' | 'goal' | 'tx';
+    id: string;
+    label: string;
+    closeModal?: boolean;
+  } | null>(null);
 
   // Transaction create / edit modal state
   const [txModal, setTxModal] = useState(false);
@@ -585,7 +592,7 @@ export const FinancePage: React.FC = () => {
                       >
                         {formatCurrency(spent, currency)} / {formatCurrency(b.limit, currency)} ({rawPct}%)
                       </span>
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <button
                           type="button"
                           onClick={() => openEditBudget(b)}
@@ -596,7 +603,7 @@ export const FinancePage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteBudget(b.id)}
+                          onClick={() => setConfirmDelete({ kind: 'budget', id: b.id, label: `${b.category} budget` })}
                           className="p-1 rounded-full text-[#7E786B] hover:text-[#D94B37] hover:bg-[#D94B37]/8"
                           aria-label={`Delete ${b.category} budget`}
                         >
@@ -655,7 +662,7 @@ export const FinancePage: React.FC = () => {
                       <span className="text-xs font-semibold text-[#292A24] tabular-nums mr-1">
                         {barPct}%
                       </span>
-                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <button
                           type="button"
                           onClick={() => openEditGoal(sg)}
@@ -666,7 +673,7 @@ export const FinancePage: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => deleteSavingsGoal(sg.id)}
+                          onClick={() => setConfirmDelete({ kind: 'goal', id: sg.id, label: sg.title })}
                           className="p-1 rounded-full text-[#7E786B] hover:text-[#D94B37] hover:bg-[#D94B37]/8"
                           aria-label={`Delete ${sg.title}`}
                         >
@@ -910,7 +917,7 @@ export const FinancePage: React.FC = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                deleteTransaction(tx.id);
+                                setConfirmDelete({ kind: 'tx', id: tx.id, label: tx.title });
                               }}
                               className="p-1.5 rounded-full text-[#7E786B] hover:text-[#D94B37] hover:bg-[#D94B37]/10 transition-colors"
                               aria-label={`Delete ${tx.title}`}
@@ -1027,11 +1034,7 @@ export const FinancePage: React.FC = () => {
             {editingTx ? (
               <button
                 type="button"
-                onClick={() => {
-                  deleteTransaction(editingTx.id);
-                  setTxModal(false);
-                  setEditingTx(null);
-                }}
+                onClick={() => setConfirmDelete({ kind: 'tx', id: editingTx.id, label: editingTx.title, closeModal: true })}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D94B37] hover:underline"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Delete
@@ -1153,11 +1156,7 @@ export const FinancePage: React.FC = () => {
             {editingGoal ? (
               <button
                 type="button"
-                onClick={() => {
-                  deleteSavingsGoal(editingGoal.id);
-                  setSavingsModal(false);
-                  setEditingGoal(null);
-                }}
+                onClick={() => setConfirmDelete({ kind: 'goal', id: editingGoal.id, label: editingGoal.title, closeModal: true })}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D94B37] hover:underline"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Delete
@@ -1186,6 +1185,30 @@ export const FinancePage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        title={`Delete ${confirmDelete?.kind === 'tx' ? 'transaction' : confirmDelete?.kind === 'goal' ? 'savings goal' : 'budget'}?`}
+        message={confirmDelete ? `Permanently delete "${confirmDelete.label}"?` : ''}
+        onConfirm={() => {
+          if (!confirmDelete) return;
+          if (confirmDelete.kind === 'budget') deleteBudget(confirmDelete.id);
+          else if (confirmDelete.kind === 'goal') {
+            deleteSavingsGoal(confirmDelete.id);
+            if (confirmDelete.closeModal) {
+              setSavingsModal(false);
+              setEditingGoal(null);
+            }
+          } else {
+            deleteTransaction(confirmDelete.id);
+            if (confirmDelete.closeModal) {
+              setTxModal(false);
+              setEditingTx(null);
+            }
+          }
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </div>
   );
 };

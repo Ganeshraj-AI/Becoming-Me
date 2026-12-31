@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Cake, Plus, Trash2 } from 'lucide-react';
-import { getBirthdayInfo, type BirthdayEntry } from '../../utils/calendarLayers';
+import { getBirthdayInfo, getMaxDayForMonth, type BirthdayEntry } from '../../utils/calendarLayers';
 import { cn } from '../../utils/cn';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -24,6 +25,8 @@ export const BirthdaysTab: React.FC<BirthdaysTabProps> = ({
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [day, setDay] = useState(new Date().getDate());
   const [birthYear, setBirthYear] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<BirthdayEntry | null>(null);
+  const maxDay = getMaxDayForMonth(month);
 
   const sortedBirthdays = useMemo(() => {
     const today = new Date();
@@ -37,10 +40,12 @@ export const BirthdaysTab: React.FC<BirthdaysTabProps> = ({
     if (!name.trim()) return;
     const yr = birthYear.trim() ? parseInt(birthYear.trim(), 10) : undefined;
     const validYear = yr && yr >= 1900 && yr <= new Date().getFullYear() ? yr : undefined;
+    const safeMonth = Math.min(12, Math.max(1, month));
+    const safeDay = Math.min(getMaxDayForMonth(safeMonth), Math.max(1, day));
     onAddBirthday({
       name: name.trim(),
-      month: Math.min(12, Math.max(1, month)),
-      day: Math.min(31, Math.max(1, day)),
+      month: safeMonth,
+      day: safeDay,
       birthYear: validYear,
     });
     setName('');
@@ -89,7 +94,11 @@ export const BirthdaysTab: React.FC<BirthdaysTabProps> = ({
               <label className="block text-[11px] font-medium text-[#5E594D] mb-1">Month</label>
               <select
                 value={month}
-                onChange={(e) => setMonth(Number(e.target.value))}
+                onChange={(e) => {
+                  const nextMonth = Number(e.target.value);
+                  setMonth(nextMonth);
+                  setDay((d) => Math.min(d, getMaxDayForMonth(nextMonth)));
+                }}
                 className="w-full px-2.5 py-2 text-xs editorial-input"
               >
                 {MONTHS.map((m, idx) => (
@@ -105,9 +114,9 @@ export const BirthdaysTab: React.FC<BirthdaysTabProps> = ({
                 <input
                   type="number"
                   min={1}
-                  max={31}
+                  max={maxDay}
                   value={day}
-                  onChange={(e) => setDay(Number(e.target.value))}
+                  onChange={(e) => setDay(Math.min(maxDay, Math.max(1, Number(e.target.value) || 1)))}
                   className="w-full px-2.5 py-2 text-xs editorial-input"
                 />
               </div>
@@ -185,7 +194,7 @@ export const BirthdaysTab: React.FC<BirthdaysTabProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onDeleteBirthday(entry.id)}
+                onClick={() => setPendingDelete(entry)}
                 className="p-2 rounded-full text-[#7E786B] hover:text-[#D94B37] hover:bg-[#D94B37]/8 transition-colors"
                 aria-label={`Remove ${entry.name}'s birthday`}
               >
@@ -195,6 +204,16 @@ export const BirthdaysTab: React.FC<BirthdaysTabProps> = ({
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete birthday?"
+        message={pendingDelete ? `Remove ${pendingDelete.name}'s birthday reminder?` : ''}
+        onConfirm={() => {
+          if (pendingDelete) onDeleteBirthday(pendingDelete.id);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 };

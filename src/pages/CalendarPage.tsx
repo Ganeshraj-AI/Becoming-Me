@@ -16,6 +16,7 @@ import { ChevronLeft, ChevronRight, Plus, Clock, Trash2, Calendar as CalIcon, Re
 import { useApp } from '../context/AppContext';
 import { formatTime12h, getTodayISO, toISODate, uid } from '../utils/format';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { CalendarEvent, EventCategory, RecurrenceType } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
@@ -79,6 +80,7 @@ export const CalendarPage: React.FC = () => {
 
   // Edit / Create modal state
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<CalendarEvent | null>(null);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -144,8 +146,19 @@ export const CalendarPage: React.FC = () => {
   const handleImportIcsEvents = (items: ParsedIcsEvent[], targetLayer: LifeRhythmLayerId, fileName: string) => {
     const layer = LAYER_BY_ID[targetLayer];
     const nextMap = { ...eventLayerMap };
+    const existingKeys = new Set(
+      state.events.map((ev) => `${ev.title.trim().toLowerCase()}|${ev.date}|${ev.startTime}|${ev.endTime}`)
+    );
     const createdIds: string[] = [];
+    let skipped = 0;
+
     items.forEach((it) => {
+      const key = `${it.title.trim().toLowerCase()}|${it.date}|${it.startTime}|${it.endTime}`;
+      if (existingKeys.has(key)) {
+        skipped += 1;
+        return;
+      }
+      existingKeys.add(key);
       const created = addEvent({
         title: it.title,
         description: it.description,
@@ -163,19 +176,27 @@ export const CalendarPage: React.FC = () => {
     setEventLayerMap(nextMap);
     saveEventLayerMap(nextMap);
 
-    const record: ImportedIcsRecord = {
-      id: uid(),
-      fileName,
-      importedAt: getTodayISO(),
-      eventCount: createdIds.length,
-      layerId: targetLayer,
-      eventIds: createdIds,
-    };
-    const nextImports = [record, ...importedRecords];
-    setImportedRecords(nextImports);
-    saveIcsImports(nextImports);
+    if (createdIds.length > 0) {
+      const record: ImportedIcsRecord = {
+        id: uid(),
+        fileName,
+        importedAt: getTodayISO(),
+        eventCount: createdIds.length,
+        layerId: targetLayer,
+        eventIds: createdIds,
+      };
+      const nextImports = [record, ...importedRecords];
+      setImportedRecords(nextImports);
+      saveIcsImports(nextImports);
+    }
 
-    notify('Calendar imported', `Added ${items.length} ${items.length === 1 ? 'event' : 'events'} from ${fileName}.`);
+    if (skipped > 0 && createdIds.length === 0) {
+      notify('No new events added', `Skipped ${skipped} duplicate ${skipped === 1 ? 'event' : 'events'} from ${fileName}.`, 'info');
+    } else if (skipped > 0) {
+      notify('Calendar imported', `Added ${createdIds.length} new, skipped ${skipped} duplicate ${skipped === 1 ? 'event' : 'events'}.`);
+    } else {
+      notify('Calendar imported', `Added ${createdIds.length} ${createdIds.length === 1 ? 'event' : 'events'} from ${fileName}.`);
+    }
   };
 
   const handleRemoveImport = (recordId: string) => {
@@ -1240,10 +1261,7 @@ export const CalendarPage: React.FC = () => {
                 {editing ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      deleteEvent(editing.id);
-                      setModalOpen(false);
-                    }}
+                    onClick={() => setConfirmDeleteEvent(editing)}
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B8432E] hover:underline"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Delete
@@ -1348,6 +1366,19 @@ export const CalendarPage: React.FC = () => {
           </div>
         </Modal>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteEvent)}
+        title="Delete event?"
+        message={confirmDeleteEvent ? `Permanently delete "${confirmDeleteEvent.title}"?` : ''}
+        onConfirm={() => {
+          if (confirmDeleteEvent) {
+            deleteEvent(confirmDeleteEvent.id);
+            setModalOpen(false);
+          }
+        }}
+        onCancel={() => setConfirmDeleteEvent(null)}
+      />
     </div>
   );
 };

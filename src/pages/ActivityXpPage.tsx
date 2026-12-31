@@ -39,7 +39,7 @@ export const ActivityXpPage: React.FC = () => {
       habitChecks * XP_RULES.habit +
       state.journalEntries.length * XP_RULES.journal +
       state.weeklyReviews.length * XP_RULES.review +
-      state.waterLogs.length * 5 +
+      state.waterLogs.length * XP_RULES.water +
       state.sleepLogs.length * XP_RULES.sleep +
       state.meditationLogs.length * XP_RULES.meditation;
     return Math.max(logged, derived);
@@ -71,12 +71,15 @@ export const ActivityXpPage: React.FC = () => {
   }, [heatmap.days]);
 
   const dailyChallenges = useMemo(
-    () => [
-      { label: 'Complete 2 tasks today', done: state.tasks.filter((t) => t.completed && t.completedAt === format(new Date(), 'yyyy-MM-dd')).length >= 2, xp: 20 },
-      { label: 'Check off 1 habit today', done: state.habits.some((h) => h.logs[format(new Date(), 'yyyy-MM-dd')]), xp: 15 },
-      { label: 'Log a glass of water', done: state.waterLogs.some((w) => w.date === format(new Date(), 'yyyy-MM-dd')), xp: 10 },
-      { label: 'Write a journal reflection', done: state.journalEntries.some((j) => j.date === format(new Date(), 'yyyy-MM-dd')), xp: 10 },
-    ],
+    () => {
+      const todayStr = format(new Date(), 'yyyy-MM-dd');
+      return [
+        { label: 'Complete 2 tasks today', done: state.tasks.filter((t) => t.completed && t.completedAt?.slice(0, 10) === todayStr).length >= 2, xp: 20 },
+        { label: 'Check off 1 habit today', done: state.habits.some((h) => h.logs[todayStr]), xp: 15 },
+        { label: 'Log a glass of water', done: state.waterLogs.some((w) => w.date === todayStr), xp: 10 },
+        { label: 'Write a journal reflection', done: state.journalEntries.some((j) => j.date === todayStr), xp: 10 },
+      ];
+    },
     [state]
   );
 

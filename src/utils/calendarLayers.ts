@@ -116,11 +116,28 @@ export interface BirthdayDisplayInfo {
   summaryText: string;
 }
 
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+export function getMaxDayForMonth(month: number): number {
+  if (month === 2) return 29;
+  if (month === 4 || month === 6 || month === 9 || month === 11) return 30;
+  return 31;
+}
+
+function getBirthdayDayInYear(entry: BirthdayEntry, year: number): number {
+  if (entry.month === 2 && entry.day === 29 && !isLeapYear(year)) {
+    return 28;
+  }
+  return Math.min(entry.day, new Date(year, entry.month, 0).getDate());
+}
+
 export function getBirthdayInfo(entry: BirthdayEntry, refDate: Date = new Date()): BirthdayDisplayInfo {
   const today = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
   const thisYear = today.getFullYear();
 
-  const makeDate = (yr: number) => new Date(yr, entry.month - 1, entry.day);
+  const makeDate = (yr: number) => new Date(yr, entry.month - 1, getBirthdayDayInYear(entry, yr));
   let nextDate = makeDate(thisYear);
   if (nextDate < today) {
     nextDate = makeDate(thisYear + 1);
@@ -151,7 +168,10 @@ export function getBirthdayInfo(entry: BirthdayEntry, refDate: Date = new Date()
 }
 
 export function birthdayOccursOnDate(entry: BirthdayEntry, date: Date): boolean {
-  return entry.month === date.getMonth() + 1 && entry.day === date.getDate();
+  return (
+    entry.month === date.getMonth() + 1 &&
+    getBirthdayDayInYear(entry, date.getFullYear()) === date.getDate()
+  );
 }
 
 // -----------------------------------------------------------------------------

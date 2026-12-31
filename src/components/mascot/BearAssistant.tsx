@@ -227,7 +227,7 @@ export const BearAssistant: React.FC = () => {
             setPose(getContextualIdlePose());
           }, 3600);
         }}
-        className="fixed bottom-4 right-4 z-40 px-3.5 py-2 rounded-full liquid-glass text-xs font-medium text-[#292A24] hover:border-[#C94F32] transition-colors inline-flex items-center gap-1.5"
+        className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] lg:bottom-4 right-4 z-40 px-3.5 py-2 rounded-full liquid-glass text-xs font-medium text-[#292A24] hover:border-[#C94F32] transition-colors inline-flex items-center gap-1.5"
       >
         <Sparkles className="w-3.5 h-3.5 text-[#C94F32]" /> Call Teddy
       </button>
@@ -235,7 +235,7 @@ export const BearAssistant: React.FC = () => {
   }
 
   return (
-    <div className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-40 flex flex-col items-end gap-2 pointer-events-none">
+    <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+4.75rem)] right-3 sm:right-5 lg:bottom-5 z-40 flex flex-col items-end gap-2 pointer-events-none">
       {/* Interactive Cream Assistant Panel */}
       <AnimatePresence>
         {open && (
@@ -244,7 +244,7 @@ export const BearAssistant: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.94 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className="pointer-events-auto w-[308px] max-w-[calc(100vw-2rem)] rounded-[24px] paper-texture border border-[#292A24]/14 shadow-[0_22px_52px_rgba(41,42,36,0.22)] overflow-hidden"
+            className="pointer-events-auto w-[308px] max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-11rem)] overflow-y-auto rounded-[24px] paper-texture border border-[#292A24]/14 shadow-[0_22px_52px_rgba(41,42,36,0.22)]"
           >
             <div className="p-4 pb-3 bg-[#EFE0C9]/70 border-b border-[#292A24]/10 flex items-center justify-between">
               <div>

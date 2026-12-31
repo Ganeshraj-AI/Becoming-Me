@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Plus, BookOpen, Star, Trash2, Quote } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { Book, BookStatus } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
@@ -14,6 +15,7 @@ export const LibraryPage: React.FC = () => {
   const [filter, setFilter] = useState<'all' | BookStatus>('all');
   const [addOpen, setAddOpen] = useState(false);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
+  const [confirmDeleteBook, setConfirmDeleteBook] = useState<Book | null>(null);
   const [annualTarget, setAnnualTarget] = useState(12);
 
   // Add book form
@@ -425,10 +427,7 @@ export const LibraryPage: React.FC = () => {
                 ))}
               </div>
               <button
-                onClick={() => {
-                  deleteBook(activeBook.id);
-                  setActiveBookId(null);
-                }}
+                onClick={() => setConfirmDeleteBook(activeBook)}
                 className="text-xs text-[#D94B37] inline-flex items-center gap-1 hover:underline"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Remove
@@ -489,6 +488,20 @@ export const LibraryPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteBook)}
+        title="Remove book?"
+        message={confirmDeleteBook ? `Remove "${confirmDeleteBook.title}" and all its highlights?` : ''}
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (confirmDeleteBook) {
+            deleteBook(confirmDeleteBook.id);
+            setActiveBookId(null);
+          }
+        }}
+        onCancel={() => setConfirmDeleteBook(null)}
+      />
     </div>
   );
 };

@@ -6,6 +6,7 @@ import { Plus, Check, Flame, Archive, Trash2, Edit3, Flower2, Sprout, ArrowRight
 import { useApp } from '../context/AppContext';
 import { computeHabitStreak, getTodayISO, getWeekDates, toISODate } from '../utils/format';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import type { Habit } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
@@ -51,6 +52,7 @@ export const HabitsPage: React.FC = () => {
   const { state, stats, addHabit, updateHabit, deleteHabit, toggleHabitLog, setActiveRoute, notify } = useApp();
   const [view, setView] = useState<'week' | 'month'>('week');
   const [showArchived, setShowArchived] = useState(false);
+  const [confirmDeleteHabit, setConfirmDeleteHabit] = useState<Habit | null>(null);
   const [burstMap, setBurstMap] = useState<Record<string, number>>({});
 
   const handleToggleWithXp = (habit: Habit) => {
@@ -211,7 +213,7 @@ export const HabitsPage: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {visibleHabits.map((habit, idx) => {
               const doneToday = Boolean(habit.logs[todayISO]);
               const weekChecks = weekDates.filter((d) => Boolean(habit.logs[toISODate(d)])).length;
@@ -231,9 +233,9 @@ export const HabitsPage: React.FC = () => {
                   className="relative overflow-hidden rounded-[20px] border border-[#292A24]/12 p-4 flex flex-col justify-between gap-3 cursor-pointer shadow-[0_4px_14px_rgba(72,54,34,0.05)] hover:shadow-[0_10px_24px_rgba(72,54,34,0.1)] group"
                 >
                   <XpBurstEffect triggerKey={burstKey} xpAmount={15} />
-                  {/* Hover quick actions floating cleanly in top-right corner */}
+                  {/* Quick actions floating cleanly in top-right corner (always visible on touch) */}
                   <div
-                    className="absolute top-2.5 right-2.5 z-10 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 rounded-full bg-[#FBF5EA]/95 border border-[#292A24]/12 px-1 py-0.5 shadow-sm transition-opacity"
+                    className="absolute top-2.5 right-2.5 z-10 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 flex items-center gap-0.5 rounded-full bg-[#FBF5EA]/95 border border-[#292A24]/12 px-1 py-0.5 shadow-sm transition-opacity"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button onClick={() => openEdit(habit)} className="p-1 rounded-full hover:bg-black/8" aria-label="Edit habit">
@@ -242,7 +244,7 @@ export const HabitsPage: React.FC = () => {
                     <button onClick={() => updateHabit(habit.id, { archived: !habit.archived })} className="p-1 rounded-full hover:bg-black/8" aria-label="Archive habit">
                       <Archive className="w-3 h-3" />
                     </button>
-                    <button onClick={() => deleteHabit(habit.id)} className="p-1 rounded-full hover:bg-[#D94B37]/15 text-[#D94B37]" aria-label="Delete habit">
+                    <button onClick={() => setConfirmDeleteHabit(habit)} className="p-1 rounded-full hover:bg-[#D94B37]/15 text-[#D94B37]" aria-label="Delete habit">
                       <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
@@ -506,6 +508,16 @@ export const HabitsPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteHabit)}
+        title="Delete habit?"
+        message={confirmDeleteHabit ? `Permanently delete "${confirmDeleteHabit.title}" and its check-in history?` : ''}
+        onConfirm={() => {
+          if (confirmDeleteHabit) deleteHabit(confirmDeleteHabit.id);
+        }}
+        onCancel={() => setConfirmDeleteHabit(null)}
+      />
     </div>
   );
 };

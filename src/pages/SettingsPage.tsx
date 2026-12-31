@@ -1,23 +1,31 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { Download, Upload, Database, CheckCircle2, LogOut, Sparkles, CalendarHeart, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { startRazorpayCheckout } from '../services/razorpay';
 import { isSupabaseConfigured } from '../services/supabase';
 import { BRAND_CONFIG } from '../config/brand';
+import { BASE_PRICE_INR, formatINR } from '../config/checkout';
 import type { CurrencyCode, ThemeMode, UserProfile } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
 
 export const SettingsPage: React.FC = () => {
   const { state, updateProfile, updateCycleSettings, deleteAllCycleData, importData, notify } = useApp();
-  const { user, signOut } = useAuth();
+  const { user, hasAccess, refreshProfile, signOut } = useAuth();
   const { profile } = state;
   const fileRef = useRef<HTMLInputElement>(null);
+  const [upgrading, setUpgrading] = useState(false);
 
   const handleUpgrade = async () => {
-    const res = await startRazorpayCheckout('pro_yearly', profile.email, profile.firstName);
-    notify(res.success ? 'Upgrade complete' : 'Checkout notice', res.message, res.success ? 'success' : 'info');
+    if (upgrading) return;
+    setUpgrading(true);
+    try {
+      const res = await startRazorpayCheckout('lifetime_2027', profile.email, profile.firstName, refreshProfile);
+      notify(res.success ? 'Access unlocked' : 'Checkout notice', res.message, res.success ? 'success' : 'info');
+    } finally {
+      setUpgrading(false);
+    }
   };
 
   const exportJSON = () => {
@@ -48,6 +56,7 @@ export const SettingsPage: React.FC = () => {
       }
     };
     reader.readAsText(file);
+    e.target.value = '';
   };
 
   const toggleNotif = (key: keyof UserProfile['notifications']) => {
@@ -297,12 +306,19 @@ export const SettingsPage: React.FC = () => {
           )}
         </p>
         <div className="flex flex-wrap items-center gap-2.5 pt-1">
-          <button
-            onClick={handleUpgrade}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C94F32] text-[#FBF5EA] text-xs font-medium hover:bg-[#AE4127]"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> Upgrade with Razorpay (₹2,499/yr)
-          </button>
+          {hasAccess ? (
+            <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#54745A]/15 text-[#3C5541] text-xs font-medium">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Lifetime 2027 Access Active
+            </span>
+          ) : (
+            <button
+              onClick={handleUpgrade}
+              disabled={upgrading}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C94F32] text-[#FBF5EA] text-xs font-medium hover:bg-[#AE4127] disabled:opacity-60"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> {upgrading ? 'Opening Checkout...' : `Unlock Lifetime 2027 (${formatINR(BASE_PRICE_INR)})`}
+            </button>
+          )}
           <button
             onClick={() => signOut()}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-[#292A24]/20 text-xs font-medium hover:bg-[#292A24]/6"

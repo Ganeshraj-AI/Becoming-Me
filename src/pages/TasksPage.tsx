@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Check, Star, Trash2, Calendar as CalIcon, Repeat, Filter } from 'lucide-react';
+import { Plus, Search, Check, Star, Trash2, Calendar as CalIcon, Repeat, Filter, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatFriendlyDate, getTodayISO, uid } from '../utils/format';
 import { Modal } from '../components/ui/Modal';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { useTodayISO } from '../hooks/useTodayISO';
 import type { PriorityLevel, RecurrenceType, Subtask, Task } from '../types';
 import { cn } from '../utils/cn';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
@@ -40,7 +41,7 @@ export const TasksPage: React.FC = () => {
 
   const [confirmDelete, setConfirmDelete] = useState<Task | null>(null);
 
-  const todayISO = getTodayISO();
+  const todayISO = useTodayISO();
   const customLists = useMemo(() => {
     const set = new Set<string>(['Personal', 'Studio', 'Life', 'Admin', 'Home']);
     state.tasks.forEach((t) => set.add(t.listName));
@@ -212,16 +213,26 @@ export const TasksPage: React.FC = () => {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#7E786B] absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 min-w-[160px] sm:flex-initial">
+            <Search className="w-3.5 h-3.5 text-[#7E786B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search tasks..."
-              className="pl-8 pr-3 py-1.5 text-xs rounded-full editorial-input w-44"
+              className="pl-8 pr-8 py-1.5 text-xs rounded-full editorial-input w-full sm:w-44"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7E786B] hover:text-[#292A24]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <select
             value={listFilter}

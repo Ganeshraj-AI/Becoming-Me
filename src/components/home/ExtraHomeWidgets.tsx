@@ -3,8 +3,10 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { addDays, format, startOfWeek, subWeeks } from 'date-fns';
 import { ArrowRight, BookOpen, Droplets, Minus, Plus, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getTodayISO, toISODate } from '../../utils/format';
+import { toISODate } from '../../utils/format';
 import { cn } from '../../utils/cn';
+import { useTodayISO } from '../../hooks/useTodayISO';
+import { loadWaterSettings, subscribeWaterSettings } from '../../utils/waterSettings';
 
 /* ============================================================================
    1. CONSISTENCY HEATMAP (Warm Terracotta Contribution Grid)
@@ -18,7 +20,7 @@ const HEATMAP_LEVELS = ['#F0EAE0', '#E6CDB5', '#C99770', '#8C5A3C'] as const;
 export const ConsistencyHeatmapWidget: React.FC<HeatmapProps> = ({ colSpan }) => {
   const { state } = useApp();
   const weeksCount = colSpan === 3 ? 45 : colSpan === 2 ? 37 : 16;
-  const todayISO = getTodayISO();
+  const todayISO = useTodayISO();
   const [hovered, setHovered] = useState<{ label: string; count: number } | null>(null);
 
   const columns = useMemo(() => {
@@ -260,24 +262,35 @@ export const BreatheMiniWidget: React.FC<BreatheMiniProps> = ({ isEditing }) => 
 /* ============================================================================
    3. WATER & HYDRATION MINI-WIDGET
 ============================================================================ */
-const DAILY_WATER_GOAL_ML = 2500;
-
 export const WaterMiniWidget: React.FC = () => {
   const { state, addWaterLog, deleteWaterLog } = useApp();
-  const today = getTodayISO();
+  const today = useTodayISO();
+  const [waterSettings, setWaterSettings] = useState(() => loadWaterSettings(state.profile.email));
   const [goalXpKey, setGoalXpKey] = useState<number | null>(null);
 
+  useEffect(() => {
+    setWaterSettings(loadWaterSettings(state.profile.email));
+    return subscribeWaterSettings(() => {
+      setWaterSettings(loadWaterSettings(state.profile.email));
+    });
+  }, [state.profile.email]);
+
+  const dailyGoalMl = waterSettings.goalGlasses * waterSettings.glassSizeMl;
+
   const todayLogs = useMemo(
-    () => state.waterLogs.filter((w) => w.date === today),
+    () =>
+      state.waterLogs
+        .filter((w) => w.date === today)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
     [state.waterLogs, today]
   );
   const totalMl = todayLogs.reduce((s, w) => s + w.amountMl, 0);
-  const pct = Math.min(100, Math.round((totalMl / DAILY_WATER_GOAL_ML) * 100));
+  const pct = Math.min(100, Math.round((totalMl / Math.max(1, dailyGoalMl)) * 100));
 
   const handleAddGlass = () => {
-    const nextTotal = totalMl + 250;
-    addWaterLog(250);
-    if (totalMl < DAILY_WATER_GOAL_ML && nextTotal >= DAILY_WATER_GOAL_ML) {
+    const nextTotal = totalMl + waterSettings.glassSizeMl;
+    addWaterLog(waterSettings.glassSizeMl);
+    if (totalMl < dailyGoalMl && nextTotal >= dailyGoalMl) {
       const k = Date.now();
       setGoalXpKey(k);
       window.setTimeout(() => setGoalXpKey((c) => (c === k ? null : c)), 1400);
@@ -285,8 +298,8 @@ export const WaterMiniWidget: React.FC = () => {
   };
 
   const handleUndo = () => {
-    const last = todayLogs[todayLogs.length - 1];
-    if (last) deleteWaterLog(last.id);
+    const latest = todayLogs[0];
+    if (latest) deleteWaterLog(latest.id);
   };
 
   return (
@@ -322,7 +335,7 @@ export const WaterMiniWidget: React.FC = () => {
           </h2>
           <p className="text-[12px] text-[#5E594D] mt-1 tabular-nums">
             <strong className="text-[#292A24]">{totalMl.toLocaleString()}</strong> /{' '}
-            {DAILY_WATER_GOAL_ML.toLocaleString()} ml
+            {dailyGoalMl.toLocaleString()} ml
           </p>
         </div>
         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EAF1F5] text-[#4A687A] tabular-nums">
@@ -332,7 +345,7 @@ export const WaterMiniWidget: React.FC = () => {
 
       <div className="relative z-10 text-center py-4">
         <p className="font-editorial text-[42px] font-bold text-[#292A24] leading-none tabular-nums">
-          {Math.round(totalMl / 250)}
+          {Math.round(totalMl / Math.max(1, waterSettings.glassSizeMl))}
           <span className="text-[18px] font-normal text-[#6E685C] ml-1.5">glasses</span>
         </p>
         <p className="font-script text-[18px] text-[#5E594D] mt-1">

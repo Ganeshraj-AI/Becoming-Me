@@ -15,6 +15,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { computeCycleSummary, getCyclePhaseInfo } from '../../utils/cycle';
 import { getTodayISO } from '../../utils/format';
+import { useTodayISO } from '../../hooks/useTodayISO';
 import type { FlowIntensity, PeriodLog } from '../../types';
 import { cn } from '../../utils/cn';
 
@@ -129,7 +130,7 @@ interface CycleCareCardProps {
 export const CycleCareCard: React.FC<CycleCareCardProps> = ({ variant = 'compact' }) => {
   const { state, addPeriodLog, updatePeriodLog, deletePeriodLog, updateCycleSettings, notify } = useApp();
   const { cycleSettings, periodLogs } = state;
-  const todayISO = getTodayISO();
+  const todayISO = useTodayISO();
 
   const [extraPrefs, setExtraPrefs] = useState<CycleExtraPrefs>(() => loadExtraPrefs());
   useEffect(() => {

@@ -1,23 +1,13 @@
 import type { VercelRequest, VercelResponse } from './_types';
 import { createClient } from '@supabase/supabase-js';
 import Razorpay from 'razorpay';
+import { BASE_PRICE_INR, COUPONS, calculateDiscount } from '../../src/config/checkout';
 
-const BASE_LIFETIME_2027_PAISE = 49900; // ₹499
+const BASE_LIFETIME_2027_PAISE = BASE_PRICE_INR * 100;
 
 const LEGACY_PLAN_PRICES_PAISE: Record<string, number> = {
   pro_monthly: 29900, // ₹299/month
   pro_yearly: 249900, // ₹2,499/year
-};
-
-interface CouponRule {
-  type: 'flat' | 'percent';
-  value: number;
-}
-
-const SERVER_COUPONS: Record<string, CouponRule> = {
-  EARLY100: { type: 'flat', value: 10000 }, // ₹100 off
-  LA20: { type: 'percent', value: 20 },      // 20% off
-  FOUNDER: { type: 'flat', value: 20000 },   // ₹200 off
 };
 
 function computeAuthoritativeAmount(planCodeRaw: string, couponRaw?: string) {
@@ -31,16 +21,13 @@ function computeAuthoritativeAmount(planCodeRaw: string, couponRaw?: string) {
     let appliedCoupon: string | null = null;
 
     if (normalizedCoupon) {
-      const rule = SERVER_COUPONS[normalizedCoupon];
+      const rule = COUPONS[normalizedCoupon];
       if (!rule) {
         return { error: 'Invalid or expired coupon code.' } as const;
       }
-      discountPaise =
-        rule.type === 'flat'
-          ? rule.value
-          : Math.round((basePaise * rule.value) / 100 / 100) * 100; // round to nearest rupee in paise
-      discountPaise = Math.min(basePaise - 100, Math.max(0, discountPaise));
-      appliedCoupon = normalizedCoupon;
+      const { discount } = calculateDiscount(BASE_PRICE_INR, rule);
+      discountPaise = Math.min(basePaise - 100, Math.max(0, discount * 100));
+      appliedCoupon = rule.code;
     }
 
     return {

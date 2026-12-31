@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { PageHeroBanner } from '../components/ui/PageHeroBanner';
 import { STICKER_DEFS, VisionStickerSvg, type StickerId } from '../components/vision/VisionStickers';
 import { compressImageToDataUrl } from '../utils/journalHelpers';
@@ -581,6 +582,7 @@ export const VisionBoardPage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [stickerMenuOpen, setStickerMenuOpen] = useState(false);
   const [newBoardOpen, setNewBoardOpen] = useState(false);
+  const [confirmDeleteBoard, setConfirmDeleteBoard] = useState<{ id: string; title: string; closeBoard?: boolean } | null>(null);
   const [boardTitle, setBoardTitle] = useState('');
   const [boardCategory, setBoardCategory] = useState('Lifestyle');
 
@@ -1250,10 +1252,28 @@ export const VisionBoardPage: React.FC = () => {
       return;
     }
     const pad = 64;
-    const minX = Math.min(...localItems.map((i) => i.x)) - pad;
-    const minY = Math.min(...localItems.map((i) => i.y)) - pad;
-    const maxX = Math.max(...localItems.map((i) => i.x + i.width)) + pad;
-    const maxY = Math.max(...localItems.map((i) => i.y + i.height)) + pad;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const item of localItems) {
+      const cx = item.x + item.width / 2;
+      const cy = item.y + item.height / 2;
+      const rad = ((item.rotation || 0) * Math.PI) / 180;
+      const cos = Math.abs(Math.cos(rad));
+      const sin = Math.abs(Math.sin(rad));
+      const rotW = item.width * cos + item.height * sin;
+      const rotH = item.width * sin + item.height * cos;
+      const extraPad = item.type === 'arrow' ? 48 : 0;
+      minX = Math.min(minX, cx - rotW / 2 - extraPad);
+      minY = Math.min(minY, cy - rotH / 2 - extraPad);
+      maxX = Math.max(maxX, cx + rotW / 2 + extraPad);
+      maxY = Math.max(maxY, cy + rotH / 2 + extraPad);
+    }
+    minX -= pad;
+    minY -= pad;
+    maxX += pad;
+    maxY += pad;
     const width = Math.max(600, Math.round(maxX - minX));
     const height = Math.max(400, Math.round(maxY - minY));
 
@@ -1400,11 +1420,7 @@ export const VisionBoardPage: React.FC = () => {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          deleteVisionBoard(vb.id);
-                          if (selectedBoardId === vb.id) {
-                            const next = state.visionBoards.find((b) => b.id !== vb.id);
-                            setSelectedBoardId(next?.id || '');
-                          }
+                          setConfirmDeleteBoard({ id: vb.id, title: vb.title });
                         }}
                         title="Delete board"
                         className="p-2 rounded-full text-[#7E786B] opacity-0 group-hover:opacity-100 hover:bg-[#C94F32]/12 hover:text-[#C94F32] transition-all"
@@ -1472,10 +1488,7 @@ export const VisionBoardPage: React.FC = () => {
             {state.visionBoards.length > 1 && (
               <button
                 type="button"
-                onClick={() => {
-                  deleteVisionBoard(board.id);
-                  setBoardOpen(false);
-                }}
+                onClick={() => setConfirmDeleteBoard({ id: board.id, title: board.title, closeBoard: true })}
                 className="px-2.5 py-1.5 rounded-full text-xs text-[#C94F32] hover:bg-[#C94F32]/10"
               >
                 Delete
@@ -1500,7 +1513,7 @@ export const VisionBoardPage: React.FC = () => {
             backgroundPosition: '0px 0px',
           }}
           className={cn(
-            'relative flex-1 min-h-[620px] overflow-hidden select-none',
+            'relative flex-1 min-h-[620px] overflow-hidden select-none touch-none',
             effectiveTool === 'select' && 'cursor-default',
             effectiveTool === 'hand' && 'cursor-grab active:cursor-grabbing',
             (effectiveTool === 'pen' || effectiveTool === 'arrow') && 'cursor-crosshair',
@@ -1947,6 +1960,26 @@ export const VisionBoardPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteBoard)}
+        title="Delete vision board?"
+        message={
+          confirmDeleteBoard
+            ? `Permanently delete "${confirmDeleteBoard.title}" and all elements on it?`
+            : ''
+        }
+        onConfirm={() => {
+          if (!confirmDeleteBoard) return;
+          deleteVisionBoard(confirmDeleteBoard.id);
+          if (selectedBoardId === confirmDeleteBoard.id) {
+            const next = state.visionBoards.find((b) => b.id !== confirmDeleteBoard.id);
+            setSelectedBoardId(next?.id || '');
+          }
+          if (confirmDeleteBoard.closeBoard) setBoardOpen(false);
+        }}
+        onCancel={() => setConfirmDeleteBoard(null)}
+      />
     </div>
   );
 };

@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Note } from '../types';
 import { cn } from '../utils/cn';
 import { compressImageToDataUrl } from '../utils/journalHelpers';
@@ -368,7 +369,14 @@ export const NotesPage: React.FC = () => {
     notify('Note restored', `"${note.title}" is back on your board.`);
   };
 
+  const [confirmDeleteNote, setConfirmDeleteNote] = useState<Note | null>(null);
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+
   const handleDeleteForever = (note: Note) => {
+    setConfirmDeleteNote(note);
+  };
+
+  const executeDeleteForever = (note: Note) => {
     deleteNote(note.id);
     setMetaMap((prev) => {
       const next = { ...prev };
@@ -419,6 +427,10 @@ export const NotesPage: React.FC = () => {
   );
 
   const handleEmptyTrash = () => {
+    setConfirmEmptyTrash(true);
+  };
+
+  const executeEmptyTrash = () => {
     const trashed = state.notes.filter((n) => metaMap[n.id]?.trashed);
     trashed.forEach((n) => deleteNote(n.id));
     setMetaMap((prev) => {
@@ -1293,7 +1305,7 @@ export const NotesPage: React.FC = () => {
               <div
                 className={cn(
                   layoutMode === 'grid'
-                    ? 'grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 items-stretch'
+                    ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 items-stretch'
                     : 'flex flex-col gap-3'
                 )}
               >
@@ -1315,7 +1327,7 @@ export const NotesPage: React.FC = () => {
               <div
                 className={cn(
                   layoutMode === 'grid'
-                    ? 'grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-3.5 items-start'
+                    ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-3.5 items-start'
                     : 'flex flex-col gap-3'
                 )}
               >
@@ -1720,6 +1732,26 @@ export const NotesPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteNote)}
+        title="Delete note forever?"
+        message={confirmDeleteNote ? `Permanently delete "${confirmDeleteNote.title}"? This cannot be undone.` : ''}
+        confirmLabel="Delete Forever"
+        onConfirm={() => {
+          if (confirmDeleteNote) executeDeleteForever(confirmDeleteNote);
+        }}
+        onCancel={() => setConfirmDeleteNote(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmEmptyTrash}
+        title="Empty Trash?"
+        message={`Permanently delete all ${trashCount} ${trashCount === 1 ? 'note' : 'notes'} in Trash? This cannot be undone.`}
+        confirmLabel="Empty Trash"
+        onConfirm={executeEmptyTrash}
+        onCancel={() => setConfirmEmptyTrash(false)}
+      />
     </div>
   );
 };

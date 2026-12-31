@@ -12,22 +12,39 @@ const pad = (n: number) => String(Math.max(0, n)).padStart(2, '0');
 const OFFER_DEADLINE_MS = new Date('2026-12-31T23:59:59+05:30').getTime();
 
 function getTimeLeft() {
-  const diff = Math.max(0, OFFER_DEADLINE_MS - Date.now());
+  const rawDiff = OFFER_DEADLINE_MS - Date.now();
+  const expired = rawDiff <= 0;
+  const diff = Math.max(0, rawDiff);
   const days = Math.floor(diff / 86_400_000);
   const hours = Math.floor((diff % 86_400_000) / 3_600_000);
   const mins = Math.floor((diff % 3_600_000) / 60_000);
-  return { days, hours, mins };
+  return { days, hours, mins, expired };
 }
 
 const CountdownClock: React.FC = () => {
   const [timeLeft, setTimeLeft] = useState(getTimeLeft);
 
   useEffect(() => {
+    if (timeLeft.expired) return;
     const id = window.setInterval(() => {
-      setTimeLeft(getTimeLeft());
+      const next = getTimeLeft();
+      setTimeLeft(next);
+      if (next.expired) {
+        window.clearInterval(id);
+      }
     }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [timeLeft.expired]);
+
+  if (timeLeft.expired) {
+    return (
+      <div className="inline-flex items-center justify-center rounded-full bg-[#FFFDF9]/85 border border-[#1B2238]/12 px-5 py-2.5">
+        <p className="font-inter text-[14px] sm:text-[15px] font-medium text-[#1B2238]">
+          Lifetime 2027 access · <span className="font-bold">{formatINR(BASE_PRICE_INR)}</span> one-time
+        </p>
+      </div>
+    );
+  }
 
   const blocks = [
     { value: pad(timeLeft.days), unit: 'd' },
@@ -60,7 +77,7 @@ const CountdownClock: React.FC = () => {
 
       <div className="text-center sm:text-left leading-snug">
         <p className="font-inter text-[18px] sm:text-[20px] font-bold text-[#1B2238] leading-tight">
-          left at ₹499
+          left at {formatINR(BASE_PRICE_INR)}
         </p>
         <p className="font-inter text-[14px] sm:text-[15px] font-normal text-[#5A6478] mt-0.5">
           New Year offer until 31 December, then ₹999

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, parseISO } from 'date-fns';
 import {
@@ -38,6 +38,8 @@ import { getHabitArtwork } from '../utils/habitArtwork';
 import { formatTime12h, getTodayISO, getWeekDates, toISODate } from '../utils/format';
 import { parseQuickCapture, type ParsedCapture, type QuickCaptureType } from '../utils/quickCapture';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { useTodayISO } from '../hooks/useTodayISO';
 import { CycleCareCard } from '../components/wellness/CycleCareCard';
 import { HomeWidgetShell } from '../components/home/HomeWidgetShell';
 import {
@@ -85,8 +87,8 @@ export const HomePage: React.FC = () => {
     notify,
   } = useApp();
 
-  const todayISO = getTodayISO();
-  const todayFormatted = format(new Date(), 'EEEE, MMM d').toUpperCase();
+  const todayISO = useTodayISO();
+  const todayFormatted = useMemo(() => format(parseISO(todayISO), 'EEEE, MMM d').toUpperCase(), [todayISO]);
   const autoTimePhase = useMemo(() => getTimeOfDayGreeting(), []);
   const [skyOverride, setSkyOverride] = useState<'sunrise' | 'daytime' | 'sunset' | 'night' | null>(null);
   const activePhase = skyOverride ?? autoTimePhase.phase;
@@ -113,6 +115,11 @@ export const HomePage: React.FC = () => {
   const [homeLayout, setHomeLayout] = useState<HomeWidgetConfig[]>(() =>
     loadHomeLayout(state.profile.email)
   );
+  useEffect(() => {
+    setHomeLayout(loadHomeLayout(state.profile.email));
+  }, [state.profile.email]);
+  const [confirmDeleteTask, setConfirmDeleteTask] = useState<Task | null>(null);
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<CalendarEvent | null>(null);
   const [isEditingLayout, setIsEditingLayout] = useState(false);
   const [addWidgetOpen, setAddWidgetOpen] = useState(false);
   const [dragWidgetId, setDragWidgetId] = useState<HomeWidgetId | null>(null);
@@ -161,28 +168,37 @@ export const HomePage: React.FC = () => {
     [homeLayout, state.cycleSettings.enabled]
   );
 
-  const widgetShellProps = (cfg: HomeWidgetConfig) => ({
-    config: cfg,
-    isEditing: isEditingLayout,
-    isDragging: dragWidgetId === cfg.id,
-    isDragOver: dragOverWidgetId === cfg.id && dragWidgetId !== cfg.id,
-    onDragStart: () => setDragWidgetId(cfg.id),
-    onDragOver: (e: React.DragEvent) => {
-      e.preventDefault();
-      if (dragOverWidgetId !== cfg.id) setDragOverWidgetId(cfg.id);
-    },
-    onDrop: () => {
-      if (dragWidgetId) handleReorderWidgets(dragWidgetId, cfg.id);
-      setDragWidgetId(null);
-      setDragOverWidgetId(null);
-    },
-    onDragEnd: () => {
-      setDragWidgetId(null);
-      setDragOverWidgetId(null);
-    },
-    onResize: (span: 1 | 2 | 3) => handleResizeWidget(cfg.id, span),
-    onHide: () => handleToggleWidgetVisible(cfg.id, false),
-  });
+  const widgetShellProps = (cfg: HomeWidgetConfig) => {
+    const idx = visibleWidgets.findIndex((w) => w.id === cfg.id);
+    const prevCfg = idx > 0 ? visibleWidgets[idx - 1] : null;
+    const nextCfg = idx >= 0 && idx < visibleWidgets.length - 1 ? visibleWidgets[idx + 1] : null;
+    return {
+      config: cfg,
+      isEditing: isEditingLayout,
+      isDragging: dragWidgetId === cfg.id,
+      isDragOver: dragOverWidgetId === cfg.id && dragWidgetId !== cfg.id,
+      onDragStart: () => setDragWidgetId(cfg.id),
+      onDragOver: (e: React.DragEvent) => {
+        e.preventDefault();
+        if (dragOverWidgetId !== cfg.id) setDragOverWidgetId(cfg.id);
+      },
+      onDrop: () => {
+        if (dragWidgetId) handleReorderWidgets(dragWidgetId, cfg.id);
+        setDragWidgetId(null);
+        setDragOverWidgetId(null);
+      },
+      onDragEnd: () => {
+        setDragWidgetId(null);
+        setDragOverWidgetId(null);
+      },
+      onResize: (span: 1 | 2 | 3) => handleResizeWidget(cfg.id, span),
+      onHide: () => handleToggleWidgetVisible(cfg.id, false),
+      canMoveUp: Boolean(prevCfg),
+      canMoveDown: Boolean(nextCfg),
+      onMoveUp: () => prevCfg && handleReorderWidgets(cfg.id, prevCfg.id),
+      onMoveDown: () => nextCfg && handleReorderWidgets(cfg.id, nextCfg.id),
+    };
+  };
 
   // Quick capture state
   const [captureInput, setCaptureInput] = useState('');
@@ -521,7 +537,7 @@ export const HomePage: React.FC = () => {
         </div>
 
         {/* Top controls bar (Search, Bell, Avatar) */}
-        <div className="relative z-20 flex items-center justify-between gap-4 mb-6">
+        <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-3">
             <span className="text-[11px] font-medium tracking-[0.14em] text-[#5E594D]">
               {todayFormatted}
@@ -529,9 +545,9 @@ export const HomePage: React.FC = () => {
             <span className="hidden sm:inline-block w-14 h-[1px] bg-[#C94F32]/65" />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
             {/* Search Pill */}
-            <div className="relative hidden sm:block">
+            <div className="relative flex-1 sm:flex-initial">
               <Search className="w-4 h-4 text-[#5E594D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="global-search-input"
@@ -539,7 +555,7 @@ export const HomePage: React.FC = () => {
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
                 placeholder="Search anything..."
-                className="w-52 lg:w-64 pl-10 pr-4 py-2 text-[13px] rounded-full bg-[#FBF5EA]/90 backdrop-blur border border-[#292A24]/15 text-[#292A24] placeholder:text-[#7E786B] focus:outline-none focus:border-[#C94F32]"
+                className="w-full sm:w-52 lg:w-64 pl-10 pr-4 py-2 text-[13px] rounded-full bg-[#FBF5EA]/90 backdrop-blur border border-[#292A24]/15 text-[#292A24] placeholder:text-[#7E786B] focus:outline-none focus:border-[#C94F32]"
               />
               {globalSearch && (
                 <button
@@ -616,6 +632,25 @@ export const HomePage: React.FC = () => {
                                 className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-[#EAD7BC]/50 truncate"
                               >
                                 {n.title}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {searchMatches.books.length > 0 && (
+                          <div>
+                            <p className="font-semibold uppercase tracking-wider text-[10px] text-[#7E786B] px-2 mb-1">
+                              Library
+                            </p>
+                            {searchMatches.books.map((b) => (
+                              <button
+                                key={b.id}
+                                onClick={() => {
+                                  setGlobalSearch('');
+                                  setActiveRoute('library');
+                                }}
+                                className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-[#EAD7BC]/50 truncate"
+                              >
+                                {b.title}
                               </button>
                             ))}
                           </div>
@@ -934,7 +969,7 @@ export const HomePage: React.FC = () => {
                       >
                         {task.title}
                       </button>
-                      <div className="hidden group-hover:flex items-center gap-0.5">
+                      <div className="flex sm:hidden sm:group-hover:flex items-center gap-0.5 shrink-0">
                         <button
                           onClick={() => moveFocus(idx, -1)}
                           disabled={idx === 0}
@@ -1846,10 +1881,7 @@ export const HomePage: React.FC = () => {
             {editingTask ? (
               <button
                 type="button"
-                onClick={() => {
-                  deleteTask(editingTask.id);
-                  setTaskModalOpen(false);
-                }}
+                onClick={() => setConfirmDeleteTask(editingTask)}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D94B37] hover:underline"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Delete
@@ -1940,10 +1972,7 @@ export const HomePage: React.FC = () => {
             {activeEvent ? (
               <button
                 type="button"
-                onClick={() => {
-                  deleteEvent(activeEvent.id);
-                  setEventModalOpen(false);
-                }}
+                onClick={() => setConfirmDeleteEvent(activeEvent)}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D94B37] hover:underline"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Delete event
@@ -2015,6 +2044,32 @@ export const HomePage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteTask)}
+        title="Delete task?"
+        message={confirmDeleteTask ? `Permanently delete "${confirmDeleteTask.title}"?` : ''}
+        onConfirm={() => {
+          if (confirmDeleteTask) {
+            deleteTask(confirmDeleteTask.id);
+            setTaskModalOpen(false);
+          }
+        }}
+        onCancel={() => setConfirmDeleteTask(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteEvent)}
+        title="Delete event?"
+        message={confirmDeleteEvent ? `Permanently delete "${confirmDeleteEvent.title}"?` : ''}
+        onConfirm={() => {
+          if (confirmDeleteEvent) {
+            deleteEvent(confirmDeleteEvent.id);
+            setEventModalOpen(false);
+          }
+        }}
+        onCancel={() => setConfirmDeleteEvent(null)}
+      />
     </div>
   );
 };

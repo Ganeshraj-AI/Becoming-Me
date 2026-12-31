@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Upload, FileText, Trash2 } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import {
   LIFE_RHYTHM_LAYERS,
   parseIcsFile,
@@ -31,6 +32,7 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
   const [fileName, setFileName] = useState<string>('');
   const [parsedEvents, setParsedEvents] = useState<ParsedIcsEvent[] | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<ImportedIcsRecord | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -187,7 +189,7 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onRemoveImport(rec.id)}
+                    onClick={() => setConfirmRemove(rec)}
                     className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#9E3F2C] hover:bg-[#D94B37]/10 transition-colors"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -199,6 +201,21 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmRemove)}
+        title="Remove imported calendar?"
+        message={
+          confirmRemove
+            ? `This will remove "${confirmRemove.fileName}" and its ${confirmRemove.eventCount} imported ${confirmRemove.eventCount === 1 ? 'event' : 'events'}.`
+            : ''
+        }
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (confirmRemove) onRemoveImport(confirmRemove.id);
+        }}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </Modal>
   );
 };

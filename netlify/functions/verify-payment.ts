@@ -121,7 +121,11 @@ export default async (req: Request): Promise<Response> => {
     }
     paymentMethod = rzpPayment.method || null;
   } catch (err) {
-    console.warn('[netlify/verify-payment] Razorpay fetch warning:', err instanceof Error ? err.message : 'unknown');
+    console.error('[netlify/verify-payment] Razorpay fetch error:', err instanceof Error ? err.message : 'unknown');
+    return json(502, {
+      verified: false,
+      error: 'Could not verify payment status with Razorpay right now. Please try refreshing access in a moment.',
+    });
   }
 
   const verifiedPlan = String(order.plan_code);

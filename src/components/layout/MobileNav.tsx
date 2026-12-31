@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
@@ -66,6 +66,20 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   const isMoreActive = MORE_ROUTE_IDS.has(activeRoute);
   const moreItems = NAV_ITEMS.filter((item) => MORE_ROUTE_IDS.has(item.id));
   const currentTitle = ROUTE_TITLES[activeRoute] || 'becoming me.';
+
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, setOpen]);
 
   return (
     <>

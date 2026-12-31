@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { UserProfile } from '../types/auth';
@@ -26,6 +26,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const activeUserIdRef = useRef<string | null>(null);
 
   const fetchProfile = useCallback(async (userId: string): Promise<UserProfile | null> => {
     if (!supabase) return null;
@@ -40,7 +41,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) {
         console.warn('[AuthContext] Could not fetch profile:', error.message);
-        setProfile(null);
+        setProfile((prev) => (prev?.id === userId ? prev : null));
         return null;
       }
 
@@ -49,7 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return typedProfile;
     } catch (err) {
       console.warn('[AuthContext] Unexpected error fetching profile:', err);
-      setProfile(null);
+      setProfile((prev) => (prev?.id === userId ? prev : null));
       return null;
     }
   }, []);
@@ -64,9 +65,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     supabase.auth.getSession().then(async ({ data }) => {
       if (!active) return;
-      setSession(data.session);
-      if (data.session?.user?.id) {
-        await fetchProfile(data.session.user.id);
+      const nextSession = data.session;
+      const nextUserId = nextSession?.user?.id ?? null;
+      activeUserIdRef.current = nextUserId;
+      setSession(nextSession);
+      if (nextUserId) {
+        await fetchProfile(nextUserId);
       } else {
         setProfile(null);
       }
@@ -74,11 +78,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const nextUserId = nextSession?.user?.id ?? null;
+      const prevUserId = activeUserIdRef.current;
+      activeUserIdRef.current = nextUserId;
       setSession(nextSession);
-      if (nextSession?.user?.id) {
-        void fetchProfile(nextSession.user.id);
+
+      if (nextUserId) {
+        if (nextUserId !== prevUserId) {
+          setLoading(true);
+          void fetchProfile(nextUserId).finally(() => {
+            if (active) setLoading(false);
+          });
+        }
       } else {
         setProfile(null);
+        setLoading(false);
         try {
           localStorage.removeItem('soleil_planner_state_v1');
         } catch {

@@ -81,7 +81,7 @@ export function loadHomeLayout(userKey?: string): HomeWidgetConfig[] {
       return {
         id: def.id,
         visible: typeof saved.visible === 'boolean' ? saved.visible : def.visible,
-        order: typeof saved.order === 'number' ? saved.order : def.order,
+        order: typeof saved.order === 'number' && Number.isFinite(saved.order) ? saved.order : def.order,
         colSpan,
       };
     }).sort((a, b) => a.order - b.order);

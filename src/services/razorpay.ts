@@ -7,9 +7,14 @@ export interface RazorpayCheckoutResult {
 
 declare global {
   interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+    Razorpay?: new (options: Record<string, unknown>) => {
+      open: () => void;
+      on?: (event: string, cb: (resp: { error?: { description?: string } }) => void) => void;
+    };
   }
 }
+
+let checkoutInFlight = false;
 
 function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -24,67 +29,104 @@ function loadRazorpayScript(): Promise<boolean> {
 }
 
 export async function startRazorpayCheckout(
-  planCode: 'pro_monthly' | 'pro_yearly' | 'lifetime',
+  planCode: 'pro_monthly' | 'pro_yearly' | 'lifetime' | 'lifetime_2027',
   userEmail: string,
-  userName: string
+  userName: string,
+  onVerified?: () => Promise<unknown> | void
 ): Promise<RazorpayCheckoutResult> {
-  const loaded = await loadRazorpayScript();
-  if (!loaded || !window.Razorpay) {
-    return { success: false, message: 'Could not load Razorpay checkout SDK.' };
+  if (checkoutInFlight) {
+    return { success: false, message: 'Checkout is already open.' };
   }
+  checkoutInFlight = true;
 
-  const tokenRes = supabase ? await supabase.auth.getSession() : null;
-  const accessToken = tokenRes?.data?.session?.access_token;
+  try {
+    const tokenRes = supabase ? await supabase.auth.getSession() : null;
+    const accessToken = tokenRes?.data?.session?.access_token;
+    if (!accessToken) {
+      return { success: false, message: 'Your session expired. Please sign in again.' };
+    }
 
-  const orderResp = await fetch('/api/razorpay/create-order', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    },
-    body: JSON.stringify({ planCode }),
-  });
+    const loaded = await loadRazorpayScript();
+    if (!loaded || !window.Razorpay) {
+      return { success: false, message: 'Could not load Razorpay checkout SDK.' };
+    }
 
-  if (!orderResp.ok) {
-    const err = await orderResp.json().catch(() => ({}));
-    return { success: false, message: err.error || 'Unable to create payment order.' };
-  }
-
-  const orderData = await orderResp.json();
-
-  return new Promise((resolve) => {
-    const rzp = new window.Razorpay!({
-      key: orderData.keyId,
-      amount: orderData.amountPaise,
-      currency: orderData.currency || 'INR',
-      name: 'becoming me.',
-      description: `Becoming Me ${planCode.replace('_', ' ')}`,
-      order_id: orderData.razorpayOrderId,
-      prefill: { name: userName, email: userEmail },
-      theme: { color: '#C94F32' },
-      handler: async (response: {
-        razorpay_order_id: string;
-        razorpay_payment_id: string;
-        razorpay_signature: string;
-      }) => {
-        const verifyResp = await fetch('/api/razorpay/verify-payment', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-          },
-          body: JSON.stringify({ ...response, planCode }),
-        });
-        if (!verifyResp.ok) {
-          resolve({ success: false, message: 'Payment verification failed. Contact support.' });
-          return;
-        }
-        resolve({ success: true, message: 'Welcome to Becoming Me Pro!' });
+    const orderResp = await fetch('/api/razorpay/create-order', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
       },
-      modal: {
-        ondismiss: () => resolve({ success: false, message: 'Checkout cancelled.' }),
-      },
+      body: JSON.stringify({ planCode }),
     });
-    rzp.open();
-  });
+
+    if (!orderResp.ok) {
+      const err = await orderResp.json().catch(() => ({}));
+      return { success: false, message: err.error || 'Unable to create payment order.' };
+    }
+
+    const orderData = await orderResp.json();
+
+    return await new Promise<RazorpayCheckoutResult>((resolve) => {
+      let settled = false;
+      const done = (result: RazorpayCheckoutResult) => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
+
+      const rzp = new window.Razorpay!({
+        key: orderData.keyId,
+        amount: orderData.amountPaise,
+        currency: orderData.currency || 'INR',
+        name: 'becoming me.',
+        description: `Becoming Me ${planCode.replace('_', ' ')}`,
+        order_id: orderData.razorpayOrderId,
+        prefill: { name: userName, email: userEmail },
+        theme: { color: '#C94F32' },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            const verifyResp = await fetch('/api/razorpay/verify-payment', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({ ...response, planCode }),
+            });
+            const verifyData = await verifyResp.json().catch(() => ({}));
+            if (!verifyResp.ok || !verifyData.verified) {
+              done({
+                success: false,
+                message: verifyData.error || verifyData.message || 'Payment verification failed. Contact support.',
+              });
+              return;
+            }
+            if (onVerified) await onVerified();
+            done({ success: true, message: 'Welcome to Becoming Me!' });
+          } catch {
+            done({ success: false, message: 'Network error while verifying payment. Please refresh access.' });
+          }
+        },
+        modal: {
+          ondismiss: () => done({ success: false, message: 'Checkout cancelled.' }),
+        },
+      });
+
+      rzp.on?.('payment.failed', (resp) => {
+        done({
+          success: false,
+          message: resp?.error?.description || 'Payment failed. Please try again.',
+        });
+      });
+
+      rzp.open();
+    });
+  } finally {
+    checkoutInFlight = false;
+  }
 }

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { supabase } from '../services/supabase';
 import { getTodayISO, uid } from '../utils/format';
 import {
@@ -149,6 +150,37 @@ export const JournalPage: React.FC = () => {
     origY: number;
     origW: number;
   } | null>(null);
+
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const safeFormatDate = (iso: string, fmt: string): string => {
+    if (!iso) return 'No date';
+    try {
+      const parsed = parseISO(iso);
+      if (Number.isNaN(parsed.getTime())) return 'No date';
+      return format(parsed, fmt);
+    } catch {
+      return 'No date';
+    }
+  };
+
+  const handleConfirmedDelete = (entryId: string) => {
+    const photosToClean = metaMap[entryId]?.photos || [];
+    const paths = photosToClean.map((p) => p.path).filter(Boolean);
+    if (supabase && paths.length > 0) {
+      void supabase.storage.from(STORAGE_BUCKET).remove(paths).catch(() => {
+        // ignore storage cleanup errors
+      });
+    }
+    setMetaMap((prev) => {
+      const next = { ...prev };
+      delete next[entryId];
+      saveJournalMetaMap(next);
+      return next;
+    });
+    deleteJournalEntry(entryId);
+    startNew();
+  };
 
   const activeEntryKey = isWritingNew || !selectedId ? '__draft__' : selectedId;
   const activeMeta = metaMap[activeEntryKey] || {};
@@ -920,7 +952,7 @@ export const JournalPage: React.FC = () => {
                   className="w-full text-left space-y-1 group"
                 >
                   <p className="text-[11px] text-[#7E786B] tabular-nums">
-                    {format(parseISO(lookBackEntry.entry.date), 'MMMM d, yyyy')}
+                    {safeFormatDate(lookBackEntry.entry.date, 'MMMM d, yyyy')}
                   </p>
                   <p className="font-editorial text-lg font-semibold text-[#292A24] group-hover:text-[#C94F32] transition-colors truncate">
                     {lookBackEntry.entry.title}
@@ -948,7 +980,7 @@ export const JournalPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#5E594D]">
                   <BookOpen className="w-4 h-4 text-[#C94F32]" />
                   <span className="tabular-nums font-medium">
-                    {format(parseISO(date), 'EEEE, MMMM d, yyyy')}
+                    {safeFormatDate(date, 'EEEE, MMMM d, yyyy')}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFE0C9]/75 px-2.5 py-0.5 text-[11px] text-[#292A24]">
                     <span
@@ -973,10 +1005,7 @@ export const JournalPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      deleteJournalEntry(selectedEntry.id);
-                      startNew();
-                    }}
+                    onClick={() => setConfirmDeleteId(selectedEntry.id)}
                     className="p-2 rounded-full text-[#7E786B] hover:text-[#D94B37]"
                     title="Delete entry"
                   >
@@ -1111,10 +1140,7 @@ export const JournalPage: React.FC = () => {
                   </button>
                   {selectedId && !isWritingNew && (
                     <button
-                      onClick={() => {
-                        deleteJournalEntry(selectedId);
-                        startNew();
-                      }}
+                      onClick={() => setConfirmDeleteId(selectedId)}
                       className="p-2 rounded-full text-[#7E786B] hover:text-[#D94B37]"
                       title="Delete entry"
                     >
@@ -1372,6 +1398,16 @@ export const JournalPage: React.FC = () => {
           </button>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteId)}
+        title="Delete journal entry?"
+        message="Permanently delete this reflection and any attached Polaroid photos?"
+        onConfirm={() => {
+          if (confirmDeleteId) handleConfirmedDelete(confirmDeleteId);
+        }}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 };

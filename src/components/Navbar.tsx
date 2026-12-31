@@ -105,7 +105,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onClaimAccess, onSignIn, onOpenP
             type="button"
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
             onClick={() => setMobileOpen((o) => !o)}
-            className="hidden sm:inline-flex md:hidden items-center justify-center w-9 h-9 rounded-full bg-white/10 text-[#FFFDF9] hover:bg-white/20 transition-colors"
+            className="inline-flex md:hidden items-center justify-center w-9 h-9 rounded-full bg-white/10 text-[#FFFDF9] hover:bg-white/20 transition-colors"
           >
             {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>

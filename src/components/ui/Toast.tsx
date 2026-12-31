@@ -7,7 +7,7 @@ export const ToastContainer: React.FC = () => {
   const { toasts, dismissToast } = useApp();
 
   return (
-    <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2.5 max-w-sm w-[calc(100%-2.5rem)] pointer-events-none">
+    <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)] lg:bottom-5 right-5 z-[100] flex flex-col gap-2.5 max-w-sm w-[calc(100%-2.5rem)] pointer-events-none">
       <AnimatePresence mode="popLayout">
         {toasts.map((toast) => (
           <motion.div

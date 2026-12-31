@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { endOfWeek, isWithinInterval, parseISO, startOfWeek } from 'date-fns';
 import type {
   AppState,
@@ -163,6 +163,8 @@ export const AppProvider: React.FC<{
 }> = ({ children, userId, userEmail }) => {
   // Always start completely empty — NEVER populate with demo or localStorage data
   const [state, setState] = useState<AppState>(() => createEmptyState(userEmail || ''));
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
   const [syncing, setSyncing] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -236,14 +238,20 @@ export const AppProvider: React.FC<{
     []
   );
 
-  // Execute cloud mutation with visible error handling
+  // Execute cloud mutation with visible error handling and optional optimistic rollback
   const runDb = useCallback(
-    (fn: (uid: string) => Promise<void>, label: string, onSuccess?: () => void) => {
+    (
+      fn: (uid: string) => Promise<void>,
+      label: string,
+      onSuccess?: () => void,
+      onError?: () => void
+    ) => {
       fn(userId)
         .then(() => {
           if (onSuccess) onSuccess();
         })
         .catch((err: unknown) => {
+          if (onError) onError();
           const msg = err instanceof Error ? err.message : 'Database request failed.';
           console.error(`Supabase error (${label}):`, err);
           notify(`Could not save ${label}`, msg, 'error');
@@ -378,10 +386,16 @@ export const AppProvider: React.FC<{
 
   const importData = useCallback(
     (newState: AppState) => {
+      const prevState = stateRef.current;
       setState(newState);
-      notify('Backup loaded in view', 'Save individual items to sync changes to Supabase.', 'info');
+      runDb(
+        (u) => db.importWorkspace(u, newState),
+        'backup import',
+        () => notify('Backup restored', 'Your data has been synced to Supabase.', 'success'),
+        () => setState(prevState)
+      );
     },
-    [notify]
+    [notify, runDb]
   );
 
   // --- Tasks ---
@@ -424,18 +438,19 @@ export const AppProvider: React.FC<{
 
   const toggleTask = useCallback(
     (id: string) => {
-      let nextCompleted = false;
-      let nextCompletedAt: string | undefined;
-      let taskTitle = 'Completed task';
+      const prevTasks = stateRef.current.tasks;
+      const target = prevTasks.find((t) => t.id === id);
+      if (!target) return;
+
+      const nextCompleted = !target.completed;
+      const nextCompletedAt = nextCompleted ? getTodayISO() : undefined;
+      const taskTitle = target.title;
+
       setState((prev) => ({
         ...prev,
-        tasks: prev.tasks.map((t) => {
-          if (t.id !== id) return t;
-          nextCompleted = !t.completed;
-          nextCompletedAt = nextCompleted ? getTodayISO() : undefined;
-          taskTitle = t.title;
-          return { ...t, completed: nextCompleted, completedAt: nextCompletedAt };
-        }),
+        tasks: prev.tasks.map((t) =>
+          t.id === id ? { ...t, completed: nextCompleted, completedAt: nextCompletedAt } : t
+        ),
       }));
       runDb(
         (u) => db.updateTask(u, id, { completed: nextCompleted, completedAt: nextCompletedAt }),
@@ -460,7 +475,8 @@ export const AppProvider: React.FC<{
             );
             runDb((u) => db.insertXpEvent(u, ev), 'XP reward');
           }
-        }
+        },
+        () => setState((prev) => ({ ...prev, tasks: prevTasks }))
       );
     },
     [runDb]
@@ -560,23 +576,22 @@ export const AppProvider: React.FC<{
 
   const toggleHabitLog = useCallback(
     (habitId: string, dateISO: string) => {
-      let nowDone = true;
-      let habitTitle = 'Habit check-in';
+      const prevHabits = stateRef.current.habits;
+      const target = prevHabits.find((h) => h.id === habitId);
+      if (!target) return;
+
+      const habitTitle = target.title;
+      const nowDone = !target.logs[dateISO];
+      const nextLogs = { ...target.logs };
+      if (nowDone) {
+        nextLogs[dateISO] = true;
+      } else {
+        delete nextLogs[dateISO];
+      }
+
       setState((prev) => ({
         ...prev,
-        habits: prev.habits.map((h) => {
-          if (h.id !== habitId) return h;
-          habitTitle = h.title;
-          const nextLogs = { ...h.logs };
-          if (nextLogs[dateISO]) {
-            delete nextLogs[dateISO];
-            nowDone = false;
-          } else {
-            nextLogs[dateISO] = true;
-            nowDone = true;
-          }
-          return { ...h, logs: nextLogs };
-        }),
+        habits: prev.habits.map((h) => (h.id === habitId ? { ...h, logs: nextLogs } : h)),
       }));
       runDb(
         (u) => db.setHabitLog(u, habitId, dateISO, nowDone),
@@ -600,7 +615,8 @@ export const AppProvider: React.FC<{
             );
             runDb((u) => db.insertXpEvent(u, ev), 'XP reward');
           }
-        }
+        },
+        () => setState((prev) => ({ ...prev, habits: prevHabits }))
       );
     },
     [runDb]
@@ -742,19 +758,21 @@ export const AppProvider: React.FC<{
 
   const updateJournalEntry = useCallback(
     (id: string, patch: Partial<JournalEntry>) => {
-      let updated: JournalEntry | null = null;
+      const prevEntries = stateRef.current.journalEntries;
+      const target = prevEntries.find((j) => j.id === id);
+      if (!target) return;
+
+      const snapshot: JournalEntry = { ...target, ...patch, updatedAt: getTodayISO() };
       setState((prev) => ({
         ...prev,
-        journalEntries: prev.journalEntries.map((j) => {
-          if (j.id !== id) return j;
-          updated = { ...j, ...patch, updatedAt: getTodayISO() };
-          return updated;
-        }),
+        journalEntries: prev.journalEntries.map((j) => (j.id === id ? snapshot : j)),
       }));
-      if (updated) {
-        const snapshot = updated;
-        runDb((u) => db.upsertJournalEntry(u, snapshot), 'journal entry');
-      }
+      runDb(
+        (u) => db.upsertJournalEntry(u, snapshot),
+        'journal entry',
+        undefined,
+        () => setState((prev) => ({ ...prev, journalEntries: prevEntries }))
+      );
     },
     [runDb]
   );
@@ -811,70 +829,78 @@ export const AppProvider: React.FC<{
 
   const logReadingSession = useCallback(
     (bookId: string, pagesRead: number, minutes?: number) => {
+      const prevBooks = stateRef.current.books;
+      const target = prevBooks.find((b) => b.id === bookId);
+      if (!target) return;
+
       const today = getTodayISO();
-      let nextPage = 0;
-      let nextStatus: Book['status'] = 'reading';
-      let completedAt: string | undefined;
+      const nextPage = Math.min(target.totalPages, target.currentPage + pagesRead);
+      const completed = nextPage >= target.totalPages;
+      const nextStatus: Book['status'] = completed ? 'completed' : 'reading';
+      const completedAt = completed ? today : target.completedAt;
+      const nextBook: Book = {
+        ...target,
+        currentPage: nextPage,
+        status: nextStatus,
+        completedAt,
+        sessions: [{ id: uid(), date: today, pagesRead, minutes }, ...target.sessions],
+      };
 
       setState((prev) => ({
         ...prev,
-        books: prev.books.map((b) => {
-          if (b.id !== bookId) return b;
-          nextPage = Math.min(b.totalPages, b.currentPage + pagesRead);
-          const completed = nextPage >= b.totalPages;
-          nextStatus = completed ? 'completed' : 'reading';
-          completedAt = completed ? today : b.completedAt;
-          return {
-            ...b,
-            currentPage: nextPage,
-            status: nextStatus,
-            completedAt,
-            sessions: [{ id: uid(), date: today, pagesRead, minutes }, ...b.sessions],
-          };
-        }),
+        books: prev.books.map((b) => (b.id === bookId ? nextBook : b)),
       }));
 
-      runDb(async (u) => {
-        await db.insertReadingLog(u, bookId, today, pagesRead, minutes);
-        await db.updateBook(u, bookId, { currentPage: nextPage, status: nextStatus, completedAt });
-      }, 'reading session', () => {
-        const eventKey = `reading:${bookId}:${today}`;
-        const ev: XpEvent = {
-          id: uid(),
-          eventKey,
-          sourceType: 'reading',
-          sourceId: bookId,
-          xpAmount: XP_RULES.reading,
-          label: `Read ${pagesRead} pages`,
-          occurredOn: today,
-        };
-        setState((prev) =>
-          prev.xpEvents.some((x) => x.eventKey === eventKey)
-            ? prev
-            : { ...prev, xpEvents: [ev, ...prev.xpEvents] }
-        );
-        runDb((u) => db.insertXpEvent(u, ev), 'XP reward');
-        notify('Reading session saved', `+${pagesRead} pages logged.`);
-      });
+      runDb(
+        async (u) => {
+          await db.insertReadingLog(u, bookId, today, pagesRead, minutes);
+          await db.updateBook(u, bookId, { currentPage: nextPage, status: nextStatus, completedAt });
+        },
+        'reading session',
+        () => {
+          const eventKey = `reading:${bookId}:${today}`;
+          const ev: XpEvent = {
+            id: uid(),
+            eventKey,
+            sourceType: 'reading',
+            sourceId: bookId,
+            xpAmount: XP_RULES.reading,
+            label: `Read ${pagesRead} pages`,
+            occurredOn: today,
+          };
+          setState((prev) =>
+            prev.xpEvents.some((x) => x.eventKey === eventKey)
+              ? prev
+              : { ...prev, xpEvents: [ev, ...prev.xpEvents] }
+          );
+          runDb((u) => db.insertXpEvent(u, ev), 'XP reward');
+          notify('Reading session saved', `+${pagesRead} pages logged.`);
+        },
+        () => setState((prev) => ({ ...prev, books: prevBooks }))
+      );
     },
     [notify, runDb]
   );
 
   const addBookHighlight = useCallback(
     (bookId: string, text: string, page?: number, note?: string) => {
-      let nextHighlights: Book['highlights'] = [];
+      const prevBooks = stateRef.current.books;
+      const target = prevBooks.find((b) => b.id === bookId);
+      if (!target) return;
+
+      const nextHighlights: Book['highlights'] = [
+        { id: uid(), text, page, note, createdAt: getTodayISO() },
+        ...target.highlights,
+      ];
       setState((prev) => ({
         ...prev,
-        books: prev.books.map((b) => {
-          if (b.id !== bookId) return b;
-          nextHighlights = [{ id: uid(), text, page, note, createdAt: getTodayISO() }, ...b.highlights];
-          return { ...b, highlights: nextHighlights };
-        }),
+        books: prev.books.map((b) => (b.id === bookId ? { ...b, highlights: nextHighlights } : b)),
       }));
       runDb(
         (u) => db.updateBook(u, bookId, { highlights: nextHighlights }),
         'highlight',
-        () => notify('Highlight saved')
+        () => notify('Highlight saved'),
+        () => setState((prev) => ({ ...prev, books: prevBooks }))
       );
     },
     [notify, runDb]
@@ -912,57 +938,69 @@ export const AppProvider: React.FC<{
 
   const addVisionItem = useCallback(
     (boardId: string, item: Omit<VisionItem, 'id'>) => {
-      let updated: VisionBoard | null = null;
+      const prevBoards = stateRef.current.visionBoards;
+      const target = prevBoards.find((b) => b.id === boardId);
+      if (!target) return;
+
+      const snapshot: VisionBoard = { ...target, items: [...target.items, { ...item, id: uid() }] };
       setState((prev) => ({
         ...prev,
-        visionBoards: prev.visionBoards.map((b) => {
-          if (b.id !== boardId) return b;
-          updated = { ...b, items: [...b.items, { ...item, id: uid() }] };
-          return updated;
-        }),
+        visionBoards: prev.visionBoards.map((b) => (b.id === boardId ? snapshot : b)),
       }));
-      if (updated) {
-        const snapshot = updated;
-        runDb((u) => db.upsertVision(u, snapshot), 'vision item');
-      }
+      runDb(
+        (u) => db.upsertVision(u, snapshot),
+        'vision item',
+        undefined,
+        () => setState((prev) => ({ ...prev, visionBoards: prevBoards }))
+      );
     },
     [runDb]
   );
 
   const updateVisionItem = useCallback(
     (boardId: string, itemId: string, patch: Partial<VisionItem>) => {
-      let updated: VisionBoard | null = null;
+      const prevBoards = stateRef.current.visionBoards;
+      const target = prevBoards.find((b) => b.id === boardId);
+      if (!target) return;
+
+      const snapshot: VisionBoard = {
+        ...target,
+        items: target.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)),
+      };
       setState((prev) => ({
         ...prev,
-        visionBoards: prev.visionBoards.map((b) => {
-          if (b.id !== boardId) return b;
-          updated = { ...b, items: b.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)) };
-          return updated;
-        }),
+        visionBoards: prev.visionBoards.map((b) => (b.id === boardId ? snapshot : b)),
       }));
-      if (updated) {
-        const snapshot = updated;
-        runDb((u) => db.upsertVision(u, snapshot), 'vision board');
-      }
+      runDb(
+        (u) => db.upsertVision(u, snapshot),
+        'vision board',
+        undefined,
+        () => setState((prev) => ({ ...prev, visionBoards: prevBoards }))
+      );
     },
     [runDb]
   );
 
   const deleteVisionItem = useCallback(
     (boardId: string, itemId: string) => {
-      let updated: VisionBoard | null = null;
+      const prevBoards = stateRef.current.visionBoards;
+      const target = prevBoards.find((b) => b.id === boardId);
+      if (!target) return;
+
+      const snapshot: VisionBoard = {
+        ...target,
+        items: target.items.filter((it) => it.id !== itemId),
+      };
       setState((prev) => ({
         ...prev,
-        visionBoards: prev.visionBoards.map((b) => {
-          if (b.id !== boardId) return b;
-          updated = { ...b, items: b.items.filter((it) => it.id !== itemId) };
-          return updated;
-        }),
+        visionBoards: prev.visionBoards.map((b) => (b.id === boardId ? snapshot : b)),
       }));
-      if (updated) {
-        const snapshot = updated;
-        runDb((u) => db.upsertVision(u, snapshot), 'vision item');
-      }
+      runDb(
+        (u) => db.upsertVision(u, snapshot),
+        'vision item',
+        undefined,
+        () => setState((prev) => ({ ...prev, visionBoards: prevBoards }))
+      );
     },
     [runDb]
   );
@@ -985,19 +1023,21 @@ export const AppProvider: React.FC<{
 
   const updateNote = useCallback(
     (id: string, patch: Partial<Note>) => {
-      let updated: Note | null = null;
+      const prevNotes = stateRef.current.notes;
+      const target = prevNotes.find((n) => n.id === id);
+      if (!target) return;
+
+      const snapshot: Note = { ...target, ...patch, updatedAt: getTodayISO() };
       setState((prev) => ({
         ...prev,
-        notes: prev.notes.map((n) => {
-          if (n.id !== id) return n;
-          updated = { ...n, ...patch, updatedAt: getTodayISO() };
-          return updated;
-        }),
+        notes: prev.notes.map((n) => (n.id === id ? snapshot : n)),
       }));
-      if (updated) {
-        const snapshot = updated;
-        runDb((u) => db.upsertNote(u, snapshot), 'note');
-      }
+      runDb(
+        (u) => db.upsertNote(u, snapshot),
+        'note',
+        undefined,
+        () => setState((prev) => ({ ...prev, notes: prevNotes }))
+      );
     },
     [runDb]
   );
@@ -1161,15 +1201,15 @@ export const AppProvider: React.FC<{
   // --- Cycle Care (Optional & Private) ---
   const updateCycleSettings = useCallback(
     (patch: Partial<CycleSettings>) => {
-      let nextSettings: CycleSettings | null = null;
-      setState((prev) => {
-        nextSettings = { ...prev.cycleSettings, ...patch };
-        return { ...prev, cycleSettings: nextSettings };
-      });
-      if (nextSettings) {
-        const snapshot = nextSettings;
-        runDb((u) => db.upsertCycleSettings(u, snapshot), 'cycle settings');
-      }
+      const prevSettings = stateRef.current.cycleSettings;
+      const snapshot: CycleSettings = { ...prevSettings, ...patch };
+      setState((prev) => ({ ...prev, cycleSettings: snapshot }));
+      runDb(
+        (u) => db.upsertCycleSettings(u, snapshot),
+        'cycle settings',
+        undefined,
+        () => setState((prev) => ({ ...prev, cycleSettings: prevSettings }))
+      );
     },
     [runDb]
   );

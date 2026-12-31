@@ -1,5 +1,5 @@
 import React from 'react';
-import { GripVertical, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, GripVertical, X } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import type { HomeWidgetConfig } from '../../utils/homeWidgets';
 
@@ -14,6 +14,10 @@ interface HomeWidgetShellProps {
   onDragEnd: () => void;
   onResize: (colSpan: 1 | 2 | 3) => void;
   onHide: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
   children: React.ReactNode;
 }
 
@@ -40,6 +44,10 @@ export const HomeWidgetShell: React.FC<HomeWidgetShellProps> = ({
   onDragEnd,
   onResize,
   onHide,
+  onMoveUp,
+  onMoveDown,
+  canMoveUp = false,
+  canMoveDown = false,
   children,
 }) => {
   return (
@@ -62,14 +70,44 @@ export const HomeWidgetShell: React.FC<HomeWidgetShellProps> = ({
       {/* Floating corner controls visible ONLY in Edit Mode */}
       {isEditing && (
         <div className="absolute -top-3.5 inset-x-3 z-40 flex items-center justify-between gap-2 pointer-events-auto">
-          {/* Drag Handle */}
-          <span
-            title="Drag to reorder"
-            className="inline-flex items-center gap-0.5 rounded-full bg-[#292A24] text-[#FAF6F0] px-2 py-1 text-[10px] font-medium shadow-md"
-          >
-            <GripVertical className="w-3.5 h-3.5" />
-            Move
-          </span>
+          {/* Drag Handle + Touch-friendly Reorder Arrows */}
+          <div className="inline-flex items-center gap-1">
+            <span
+              title="Drag to reorder"
+              className="hidden sm:inline-flex items-center gap-0.5 rounded-full bg-[#292A24] text-[#FAF6F0] px-2 py-1 text-[10px] font-medium shadow-md"
+            >
+              <GripVertical className="w-3.5 h-3.5" />
+              Move
+            </span>
+            {(onMoveUp || onMoveDown) && (
+              <div className="inline-flex items-center rounded-full bg-[#292A24] text-[#FAF6F0] p-0.5 shadow-md">
+                <button
+                  type="button"
+                  disabled={!canMoveUp}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMoveUp?.();
+                  }}
+                  aria-label="Move widget earlier"
+                  className="p-1 rounded-full hover:bg-white/15 disabled:opacity-30"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!canMoveDown}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMoveDown?.();
+                  }}
+                  aria-label="Move widget later"
+                  className="p-1 rounded-full hover:bg-white/15 disabled:opacity-30"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Width Toggle: 1× | 2× | Full */}
           <div className="inline-flex items-center rounded-full bg-[#FFFDF9] border border-[#E6DDD0] p-0.5 shadow-md">

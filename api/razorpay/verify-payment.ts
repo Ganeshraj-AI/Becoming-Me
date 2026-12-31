@@ -105,8 +105,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     paymentMethod = rzpPayment.method || null;
   } catch (err) {
-    console.warn('[razorpay/verify-payment] Razorpay fetch warning:', err instanceof Error ? err.message : 'unknown');
-    // Signature already verified with constant-time HMAC above
+    console.error('[razorpay/verify-payment] Razorpay fetch error:', err instanceof Error ? err.message : 'unknown');
+    return res.status(502).json({
+      verified: false,
+      error: 'Could not verify payment status with Razorpay right now. Please try refreshing access in a moment.',
+    });
   }
 
   const verifiedPlan = String(order.plan_code);
