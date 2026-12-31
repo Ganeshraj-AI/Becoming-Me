@@ -1711,32 +1711,26 @@ export const HomePage: React.FC = () => {
         {/* ROW 3: Quick Capture + Streak & Level */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center pt-1">
           <div className="lg:col-span-8 relative">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setChatOpen(true);
-              }}
+            <button
+              type="button"
+              id="quick-capture-input"
               onClick={() => setChatOpen(true)}
-              className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-[#FBF5EA] border border-[#292A24]/16 hover:border-[#C94F32]/50 focus-within:border-[#C94F32] focus-within:ring-4 focus-within:ring-[#C94F32]/10 transition-all cursor-text"
+              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full bg-[#FBF5EA] border border-[#292A24]/16 hover:border-[#C94F32]/60 hover:bg-[#FFFDF8] focus:outline-none focus:border-[#C94F32] focus:ring-4 focus:ring-[#C94F32]/10 transition-all text-left cursor-pointer"
             >
               <Sparkles className="w-4 h-4 text-[#C94F32] fill-[#C94F32] shrink-0" />
-              <input
-                id="quick-capture-input"
-                type="text"
-                value={captureInput}
-                onFocus={() => setChatOpen(true)}
-                onChange={(e) => setCaptureInput(e.target.value)}
-                placeholder='Quick capture... e.g. "Gym tomorrow at 7, coffee ₹150"'
-                className="flex-1 bg-transparent text-[13.5px] text-[#292A24] placeholder:text-[#7E786B] focus:outline-none min-w-0 cursor-text"
-              />
-              <button
-                type="submit"
-                className="w-9 h-9 rounded-full bg-[#292A24] text-[#F8F0E2] flex items-center justify-center shrink-0 hover:bg-[#C94F32] transition-colors"
-                aria-label="Open Quick Capture chat"
+              <span className="flex-1 text-[13.5px] text-[#7E786B] truncate min-w-0">
+                {captureInput || 'Quick capture chat... e.g. "coffee 20, 2 glasses water, gym tomorrow 7am"'}
+              </span>
+              <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F3E8D6] border border-[#292A24]/10 text-[10.5px] font-semibold text-[#5E594D] shrink-0">
+                Command Chat
+              </span>
+              <span
+                className="w-9 h-9 rounded-full bg-[#292A24] text-[#F8F0E2] flex items-center justify-center shrink-0"
+                aria-hidden="true"
               >
                 <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
+              </span>
+            </button>
 
             {/* Confirmation popover when natural-language parsing needs confirmation */}
             <AnimatePresence>
